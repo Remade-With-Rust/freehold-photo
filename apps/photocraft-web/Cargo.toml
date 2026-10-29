@@ -19,6 +19,7 @@ name = "photocraft-web"
 path = "src/main.rs"
 
 [dependencies]
+rusty_alloc-api = { workspace = true }
 photocraft-engine = { workspace = true }
 photocraft-io = { workspace = true }
 photocraft-codecs = { workspace = true }

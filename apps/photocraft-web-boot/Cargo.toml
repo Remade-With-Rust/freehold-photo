@@ -14,6 +14,7 @@ name = "photocraft-web-boot"
 path = "src/main.rs"
 
 [dependencies]
+rusty_alloc-api = { workspace = true }
 # Inflates the parts in browsers without `DecompressionStream`.
 flate2 = { workspace = true }
 
