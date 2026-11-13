@@ -209,7 +209,7 @@ pub fn container(entries: &[(&str, &[u8], Method)], thumbnail_png: Option<&[u8]>
                 e.write_all(data).unwrap();
                 e.finish().unwrap()
             }
-            Method::Zstd => ruzstd::encoding::compress_to_vec(*data, ruzstd::encoding::CompressionLevel::Fastest),
+            Method::Zstd => rusty_zstd::compress_with(data, rusty_zstd::CompressOptions { level: 1, checksum: false }).unwrap(),
         };
         let offset = out.len() as u64;
         out.extend(b"#Fil");

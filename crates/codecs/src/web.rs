@@ -227,7 +227,7 @@ fn put_multibyte(out: &mut Vec<u8>, v: u32) {
 /// WBMP type 0 (1 bit per pixel, rows padded to bytes, 1 = white). `white[i]` per pixel.
 pub fn encode_wbmp(width: u32, height: u32, white: &[bool]) -> Result<Vec<u8>, CodecError> {
     let (w, h) = (width as usize, height as usize);
-    if width == 0 || height == 0 || white.len() != w * h {
+    if width == 0 || height == 0 || w.checked_mul(h) != Some(white.len()) {
         return Err(CodecError::InvalidImage("WBMP size must match the pixel data".into()));
     }
     let mut out = vec![0u8, 0u8];
@@ -300,15 +300,15 @@ pub fn encode_jpeg_rgb8(
     exif: Option<&[u8]>,
     xmp: Option<&str>,
 ) -> Result<Vec<u8>, CodecError> {
-    let e = |e: jpeg_encoder::EncodingError| CodecError::encode(Format::Jpeg, e);
+    let e = |e: rusty_jpeg::encode::EncodingError| CodecError::encode(Format::Jpeg, e);
     let (Ok(w16), Ok(h16)) = (u16::try_from(width), u16::try_from(height)) else {
         return Err(CodecError::encode(Format::Jpeg, "JPEG dimensions are limited to 65535"));
     };
-    if rgb.len() != width as usize * height as usize * 3 {
+    if (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(3)) != Some(rgb.len()) {
         return Err(CodecError::InvalidImage("RGB data does not match the size".into()));
     }
     let mut out = Vec::new();
-    let mut enc = jpeg_encoder::Encoder::new(&mut out, quality.clamp(1, 100));
+    let mut enc = rusty_jpeg::encode::Encoder::new(&mut out, quality.clamp(1, 100));
     // Like Photoshop's Save for Web: 4:2:0 chroma up to quality 50, 4:4:4 from 51 (measured on
     // Photoshop 2025's output; its Save As keeps 4:2:0 at every quality).
     let subsampled = quality <= 50;
@@ -316,27 +316,27 @@ pub fn encode_jpeg_rgb8(
     // jpeg-encoder 0.6 writes corrupt baseline scans when optimised Huffman tables meet 4:2:0
     // (both zune-jpeg and image-rs decode them green); progressive output is fine.
     enc.set_optimized_huffman_tables(progressive || (optimized && !subsampled));
-    enc.set_sampling_factor(if subsampled { jpeg_encoder::SamplingFactor::R_4_2_0 } else { jpeg_encoder::SamplingFactor::R_4_4_4 });
+    enc.set_sampling_factor(if subsampled { rusty_jpeg::encode::SamplingFactor::R_4_2_0 } else { rusty_jpeg::encode::SamplingFactor::R_4_4_4 });
     if let Some(d) = dpi.filter(|d| *d >= 1.0) {
         let v = d.round().min(65535.0) as u16;
-        enc.set_density(jpeg_encoder::Density::Inch { x: v, y: v });
+        enc.set_density(rusty_jpeg::encode::PixelDensity { density: (v, v), unit: rusty_jpeg::encode::PixelDensityUnit::Inches });
     }
     let ppi = dpi.filter(|d| *d >= 1.0).map(|d| (d, d));
     // Upright, without the source's thumbnail, at the JFIF resolution, as Save As writes it.
     if let Some(seg) = exif.and_then(|x| crate::codecs::jpeg::exif_segment(x, ppi)) {
-        enc.add_app_segment(1, &seg).map_err(e)?;
+        enc.add_app_segment(1, seg).map_err(e)?;
     }
     if let Some(x) = xmp {
         // Its `tiff:` resolution, if any, says what the JFIF density says (#1691).
         let x = crate::resolution::export_xmp(x, ppi);
         let mut seg = b"http://ns.adobe.com/xap/1.0/\0".to_vec();
         seg.extend_from_slice(x.as_bytes());
-        enc.add_app_segment(1, &seg).map_err(e)?;
+        enc.add_app_segment(1, seg).map_err(e)?;
     }
     if let Some(icc) = icc {
         enc.add_icc_profile(icc).map_err(e)?;
     }
-    enc.encode(rgb, w16, h16, jpeg_encoder::ColorType::Rgb).map_err(e)?;
+    enc.encode(rgb, w16, h16, rusty_jpeg::encode::ColorType::Rgb).map_err(e)?;
     Ok(out)
 }
 

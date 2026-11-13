@@ -13,25 +13,33 @@ default = []
 # AVIF *encode* via ravif (pure Rust). Decoding AVIF needs dav1d (C), so AVIF
 # stays read-unsupported and therefore asymmetric; it is off by default.
 avif = ["image/avif"]
-# HEIC/HEIF decode via the optional photocraft-heif crate (heic-rs, pure Rust). Off by default so
+# HEIC/HEIF decode via the optional craft-heif crate from craft-libs (heic-rs, pure Rust). Off by default so
 # distributors choose it at build time; official builds and CI enable it (`--features heif` on the
 # apps). Without it HEIF files are still recognised and opening one is a clear "unsupported" error.
-heif = ["dep:photocraft-heif"]
+heif = ["dep:craft-heif"]
 
 [dependencies]
 thiserror.workspace = true
-image = { workspace = true, features = ["gif", "bmp", "tga", "ico", "qoi", "hdr"] }
-png = "0.18"
+# GIF, PNG, WebP and JPEG are read and written by the Remade With Rust codecs (house swap); image keeps
+# the formats no house codec covers yet.
+image = { workspace = true, features = ["bmp", "tga", "ico", "qoi", "hdr"] }
+rusty_png.workspace = true
+rusty_gif.workspace = true
+rusty_webp.workspace = true
+rusty_jpeg.workspace = true
 tiff = { version = "0.11", default-features = false, features = ["deflate", "fax", "jpeg", "lzw"] }
 exr = { version = "1.73", default-features = false }
 half = "2"
 serde_json.workspace = true
 flate2.workspace = true
-image-webp = "0.2"
+# The fallback for damaged JPEGs rusty_jpeg refuses (concealed as before), and for files cut short.
 zune-jpeg = "0.5"
 zune-core = "0.5"
-jpeg-encoder = "0.6"
-photocraft-heif = { path = "../heif", optional = true }
+# 12-bit and arithmetic-coded JPEG, which zune-jpeg does not decode.
+craft-jpeg.workspace = true
+# Pure-Rust modular JPEG XL lossless encoder.
+zune-jpegxl = { version = "=0.5.2", default-features = false, features = ["std"] }
+craft-heif = { workspace = true, optional = true }
 
 # Orientation is applied a band of rows per task on native; wasm stays single-threaded.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -42,7 +50,18 @@ exr = { version = "1.73", default-features = false, features = ["rayon"] }
 [dev-dependencies]
 proptest.workspace = true
 # Oracle decoders for cross-checking in tests only.
-image = { workspace = true, features = ["png", "jpeg", "tiff"] }
+image = { workspace = true, features = ["png", "jpeg", "tiff", "gif", "webp"] }
+# image-png 0.18, image-webp and jpeg-encoder as the independent writers and readers some tests build
+# their inputs with (tests only; the codecs themselves are the Remade With Rust ones).
+png = "0.18"
+image-webp = "0.2"
+jpeg-encoder = "0.6"
+# Lossless synthetic HEIC files for the `heif` feature's tests.
+craft-heif = { workspace = true, features = ["testdata"] }
+
+# Independent JPEG XL decoder oracle; not linked into the application.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+jxl-oxide = { version = "=0.12.6", default-features = false, features = ["rayon"] }
 
 [lints]
 workspace = true
