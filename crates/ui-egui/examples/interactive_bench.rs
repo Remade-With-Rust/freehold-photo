@@ -561,7 +561,7 @@ fn main() {
 
     // ---- save / export ---------------------------------------------------------------------
     let mut psd = Vec::new();
-    b.time("save .pcraft (bytes, full)", |_| {
+    b.time("save .free-photo (bytes, full)", |_| {
         let d = doc(&s);
         let t = Instant::now();
         std::hint::black_box(photocraft_format::save_to_bytes(&d, &photocraft_format::SaveOptions::default()).expect("pcraft"));

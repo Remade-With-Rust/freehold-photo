@@ -3,8 +3,9 @@ name = "photocraft"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-default-run = "photocraft"
-description = "PhotoCraft: an open-source, native image editor"
+default-run = "freehold-photo"
+autobins = false
+description = "Freehold Photo: an open-source, native image editor"
 build = "build.rs"
 
 [features]
@@ -74,7 +75,7 @@ muda = { version = "=0.21.2", default-features = false }
 dispatch2 = { version = "=0.3.1", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "=1.1.5", features = ["fs"] }
+rustix = { version = "=1.1.6", features = ["fs"] }
 # Reads CFBundleExecutable from a chosen macOS application bundle's Info.plist (XML or binary) for
 # external vector editing. Already in Cargo.lock (craft-update); built on every Unix so Linux CI
 # compiles and tests the bundle checks. The event-stream reader (behind plist's "unstable"
@@ -133,3 +134,7 @@ winresource = "0.1"
 [dev-dependencies]
 # Opt-in native save-back acceptance transports embedded sources through engine JSON.
 base64 = "=0.22.1"
+
+[[bin]]
+name = "freehold-photo"
+path = "src/main.rs"

@@ -233,7 +233,7 @@ fn export_import(s: &mut Session, p: &Value) -> Result<Value> {
                 v => v,
             };
             let file: PresetFile = serde_json::from_value(data).map_err(|e| bad(cmd, format!("not a preset file: {e}")))?;
-            if file.format != PRESET_FORMAT {
+            if file.format != PRESET_FORMAT && file.format != OLD_PRESET_FORMAT {
                 return Err(bad(cmd, format!("not a preset file (format `{}`)", file.format)));
             }
             // Validate the whole tool import before changing any preset library.
@@ -318,7 +318,7 @@ use fade::{can_fade, fade};
 pub use find_replace::find_matches;
 use find_replace::{find_replace, has_type_layer};
 pub(crate) use presets::current_path;
-pub use presets::{PRESET_FORMAT, PresetFile};
+pub use presets::{OLD_PRESET_FORMAT, PRESET_FORMAT, PresetFile};
 use presets::{can_define_shape, define_brush_preset, define_custom_shape, preset_manager};
 use purge::{can_purge_all, can_purge_clipboard, can_purge_histories, can_purge_undo, purge};
 

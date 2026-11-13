@@ -122,7 +122,7 @@ fn orientation_6_jpeg_converts_upright_and_rotates_back() {
     assert!(near(at(4, 8), upright_color(8, 28)), "{:?}", at(4, 8));
 
     // .pcraft save, reopen and save again: identical document and pixels.
-    let (a, b) = (d.join("a.pcraft"), d.join("b.pcraft"));
+    let (a, b) = (d.join("a.free-photo"), d.join("b.free-photo"));
     ok(bin().arg("convert").arg(&jpg).arg(&a));
     ok(bin().arg("convert").arg(&a).arg(&b));
     // Everything but the file's own path and saved document name (which the first snapshot is
@@ -135,10 +135,10 @@ fn orientation_6_jpeg_converts_upright_and_rotates_back() {
     };
     let (mut ia, mut ib) = (info(&a), info(&b));
     assert_eq!((ia["width"].as_u64(), ia["height"].as_u64()), (Some(16), Some(32)));
-    assert_eq!(ia["name"], "a.pcraft");
-    assert_eq!(ib["name"], "b.pcraft");
-    assert_eq!(ia["snapshots"][0]["name"], "a.pcraft");
-    assert_eq!(ib["snapshots"][0]["name"], "b.pcraft");
+    assert_eq!(ia["name"], "a.free-photo");
+    assert_eq!(ib["name"], "b.free-photo");
+    assert_eq!(ia["snapshots"][0]["name"], "a.free-photo");
+    assert_eq!(ib["snapshots"][0]["name"], "b.free-photo");
     for v in [&mut ia, &mut ib] {
         v.as_object_mut().unwrap().remove("name");
         v["snapshots"][0].as_object_mut().unwrap().remove("name");
@@ -151,6 +151,6 @@ fn orientation_6_jpeg_converts_upright_and_rotates_back() {
     assert_eq!(xa.dimensions(), (16, 32));
     assert_eq!(xa.to_rgba8(), xb.to_rgba8());
     assert_eq!(xa.meta.exif, xb.meta.exif);
-    assert_eq!(xa.to_rgba8(), stored(&png).to_rgba8(), "the .pcraft round trip matches the direct conversion");
+    assert_eq!(xa.to_rgba8(), stored(&png).to_rgba8(), "the .free-photo round trip matches the direct conversion");
     std::fs::remove_dir_all(d).unwrap();
 }

@@ -25,9 +25,9 @@ fn manifest_name(bytes: &[u8]) -> String {
 /// that wrote it instead of reporting the file it came from.
 #[test]
 fn export_names_the_manifest_after_the_file() {
-    let r = export(&doc(), "/tmp/somewhere/_nametest.pcraft", &ExportOptions::default()).expect("export");
-    assert_eq!(manifest_name(&r.bytes), "_nametest.pcraft");
-    assert_eq!(photocraft_format::load_from_bytes(&r.bytes).expect("load").name, "_nametest.pcraft");
+    let r = export(&doc(), "/tmp/somewhere/_nametest.free-photo", &ExportOptions::default()).expect("export");
+    assert_eq!(manifest_name(&r.bytes), "_nametest.free-photo");
+    assert_eq!(photocraft_format::load_from_bytes(&r.bytes).expect("load").name, "_nametest.free-photo");
 }
 
 /// A bare extension names no file and leaves the document's own name alone.

@@ -99,7 +99,7 @@ pub(super) fn openable_name(path: &str) -> bool {
 /// process silently.
 #[cfg(not(target_arch = "wasm32"))]
 const OPENABLE: &[&str] = &[
-    "pdn", "ora", "xcf", "xcfgz", "kra", "krz", "psd", "psb", "psdt", "pcraft", "svg", "svgz", "af", "afdesign", "afphoto", "afpub", "dng", "cr2", "nef",
+    "pdn", "ora", "xcf", "xcfgz", "kra", "krz", "psd", "psb", "psdt", "free-photo", "pcraft", "svg", "svgz", "af", "afdesign", "afphoto", "afpub", "dng", "cr2", "nef",
     "nrw", "arw", "pef",
 ];
 
@@ -123,7 +123,7 @@ pub fn saves_in_place(path: &str) -> bool {
 /// .pcraft). A save to one becomes the document's file; any other format is a copy for automation
 /// saves, desktop and headless alike (#1547, #2579).
 pub fn layered_extension(ext: &str) -> bool {
-    matches!(ext, "psd" | "psb" | "pcraft" | "ora")
+    matches!(ext, "psd" | "psb" | "free-photo" | "pcraft" | "ora")
 }
 
 /// Whether a file in format `ext` (lower-case) holds the whole of `doc`, so it can be the
@@ -133,7 +133,7 @@ pub fn layered_extension(ext: &str) -> bool {
 /// original is never overwritten with less than it had (#3806).
 pub fn holds(doc: &photocraft_doc::Document, ext: &str) -> bool {
     match ext {
-        "psd" | "psb" | "pcraft" => true,
+        "psd" | "psb" | "free-photo" | "pcraft" => true,
         "ora" => photocraft_io::ora_losses(doc).is_empty(),
         _ => false,
     }
@@ -240,9 +240,9 @@ pub fn destination_identity(path: &std::path::Path) -> Option<std::path::PathBuf
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(super) fn case_sensitive_destination(path: &std::path::Path) -> Option<bool> {
     let parent = path.ancestors().skip(1).find(|ancestor| ancestor.is_dir())?;
-    let probe = tempfile::Builder::new().prefix(".PhotoCraftCaseProbe-").tempfile_in(parent).ok()?;
+    let probe = tempfile::Builder::new().prefix(".Freehold PhotoCaseProbe-").tempfile_in(parent).ok()?;
     let name = probe.path().file_name()?.to_str()?;
-    let alternate = parent.join(name.replacen("PhotoCraft", "photocraft", 1));
+    let alternate = parent.join(name.replacen("Freehold Photo", "freehold photo", 1));
     match std::fs::metadata(&alternate) {
         Ok(_) => Some(!same_file(probe.path(), &alternate)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(true),

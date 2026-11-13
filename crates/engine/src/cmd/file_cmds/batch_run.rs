@@ -826,7 +826,11 @@ pub(super) fn batch(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(EngineError::BadParams { cmd: cmd.into(), msg: "Save and Close cannot overwrite a source already open in this session".into() });
     }
     let check_folder_format = include_non_images && p.get("input").or_else(|| p.get("files")).is_some_and(Value::is_string);
-    let format = p.get("format").and_then(Value::as_str).unwrap_or("same").to_string();
+    // PhotoCraft's format id `pcraft` writes Freehold's bundle, named `.free-photo` (Freehold).
+    let format = match p.get("format").and_then(Value::as_str).unwrap_or("same") {
+        f if f.eq_ignore_ascii_case(photocraft_format::OLD_EXTENSION) => photocraft_format::EXTENSION.to_string(),
+        f => f.to_string(),
+    };
     // A batch inside a played action charges its inputs × steps (at least one each: an input is read,
     // decoded and saved even with no steps) to the playback tree it is in and
     // hands the count on, so nested batches cannot multiply past the limit. A top-level named
@@ -996,7 +1000,7 @@ pub(super) fn batch(s: &mut Session, p: &Value) -> Result<Value> {
                 if save_and_close
                     && !extension(out).is_some_and(|ext| {
                         ext == encode_format
-                            && (matches!(ext.as_str(), "psd" | "psb" | "pcraft" | "ora")
+                            && (matches!(ext.as_str(), "psd" | "psb" | "free-photo" | "pcraft" | "ora")
                                 || photocraft_codecs::from_extension(&ext).is_some_and(|format| format.caps().write))
                     })
                 {
@@ -1413,7 +1417,7 @@ mod action_history_tests {
             };
             let output = dir.path().join(case);
             let result = if droplet {
-                let path = dir.path().join("named.pcdroplet");
+                let path = dir.path().join("named.free-photo-droplet");
                 s.execute("file.automate.createDroplet", json!({"path":path,"name":"Named","steps":action_steps,"output":output,"shim":false})).unwrap();
                 s.execute("file.automate.runDroplet", json!({"droplet":path,"input":paths})).unwrap()
             } else if named {

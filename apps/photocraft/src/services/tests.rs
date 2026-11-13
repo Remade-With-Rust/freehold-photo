@@ -83,14 +83,14 @@ fn the_picked_file_type_gives_the_name_its_extension() {
         // (the PSD type untouched, or PNG picked and .jpg typed).
         ("/pics/art.png", opened, &psd, "/pics/art.png"),
         ("/pics/art.jpg", opened, &png, "/pics/art.jpg"),
-        ("/pics/art.pcraft", opened, &png, "/pics/art.pcraft"),
+        ("/pics/art.free-photo", opened, &png, "/pics/art.free-photo"),
         // Already the type's: kept, including its other extensions.
         ("/pics/art.png", opened, &png, "/pics/art.png"),
         ("/pics/art.PNG", opened, &png, "/pics/art.PNG"),
         ("/pics/big.psb", opened, &psd, "/pics/big.psb"),
         // The dialog opened on a .pcraft: that is the extension the type replaces.
-        ("/pics/art.pcraft", Some("art.pcraft"), &png, "/pics/art.png"),
-        ("/pics/art.psd", Some("art.pcraft"), &png, "/pics/art.psd"),
+        ("/pics/art.free-photo", Some("art.free-photo"), &png, "/pics/art.png"),
+        ("/pics/art.psd", Some("art.free-photo"), &png, "/pics/art.psd"),
     ];
     for (typed, opened, chosen, want) in cases {
         assert_eq!(with_chosen_type(Path::new(typed), opened, chosen), PathBuf::from(want), "{typed} (opened {opened:?})");
@@ -234,8 +234,8 @@ fn xwayland_command_matches_how_photocraft_was_installed() {
     let bare = xwayland_command(None, Some("/opt/photocraft-0.3.0-linux-x86_64.AppImage"), true);
     assert_eq!(bare.as_deref(), Some("WAYLAND_DISPLAY= /opt/photocraft-0.3.0-linux-x86_64.AppImage"));
     // deb, rpm, AUR, tarball: the binary on the PATH.
-    assert_eq!(xwayland_command(None, None, true).as_deref(), Some("WAYLAND_DISPLAY= photocraft"));
-    assert_eq!(xwayland_command(Some(""), Some(""), true).as_deref(), Some("WAYLAND_DISPLAY= photocraft"));
+    assert_eq!(xwayland_command(None, None, true).as_deref(), Some("WAYLAND_DISPLAY= freehold-photo"));
+    assert_eq!(xwayland_command(Some(""), Some(""), true).as_deref(), Some("WAYLAND_DISPLAY= freehold-photo"));
     // No X server (XWayland disabled): nothing to suggest.
     assert_eq!(xwayland_command(None, Some("/opt/p.AppImage"), false), None);
 }
@@ -276,7 +276,7 @@ fn every_save_dialog_leads_with_its_own_extension() {
     // Save As, Save a Copy.
     // Files in a format Save As can't write, like .dng, should suggest .psd instead.
     let _ = invoke(&mut app, "file.saveAs");
-    for name in ["cat.pcraft", "cat.jpeg", "cat.gif", "cat.bmp", "cat.dng"] {
+    for name in ["cat.free-photo", "cat.jpeg", "cat.gif", "cat.bmp", "cat.dng"] {
         app.session.active_mut().unwrap().path = Some(name.into());
         let _ = invoke(&mut app, "file.saveAs");
     }
@@ -303,12 +303,12 @@ fn every_save_dialog_leads_with_its_own_extension() {
     // The extension each save above should suggest, in order.
     let want = [
         "psd",                            // Save As untitled
-        "pcraft jpeg gif bmp psd",        // Save As opened .pcraft .jpeg .gif .bmp .dng
+        "free-photo jpeg gif bmp psd",    // Save As opened .free-photo .jpeg .gif .bmp .dng
         "psd",                            // Save a Copy
         "png jpg webp tif tga",           // Export As
         "png jpg gif webp",               // Quick Export
         "gif png png jpg webp wbmp html", // Save for Web: gif png8 png24 jpeg webp wbmp, then with slices
-        "csv pcpresets",                  // Measurement Log, Export Presets
+        "csv free-photo-presets",         // Measurement Log, Export Presets
     ]
     .join(" ");
     assert_eq!(exts, want.split(' ').collect::<Vec<_>>());
@@ -323,7 +323,7 @@ fn every_save_dialog_leads_with_its_own_extension() {
 #[test]
 fn save_as_offers_only_writable_formats_including_ico() {
     // Layered formats, and PDF, are written by `photocraft-io`, not a codec.
-    let layered = ["psd", "psb", "pcraft", "ora", "pdf"];
+    let layered = ["psd", "psb", "free-photo", "ora", "pdf"];
     for (name, exts) in SAVE_FILTERS {
         for ext in exts.iter().filter(|e| !layered.contains(e)) {
             let format = photocraft_codecs::from_extension(ext).unwrap_or_else(|| panic!("{name}: .{ext} is no known format"));
@@ -389,7 +389,7 @@ fn the_windows_save_dialog_gets_a_bare_name_so_the_type_picks_the_extension() {
     for (suggested, name, first) in [
         ("/pics/image.psd", "image", "psd"),
         ("/pics/image.psb", "image", "psb"),
-        ("/pics/image.pcraft", "image", "pcraft"),
+        ("/pics/image.free-photo", "image", "free-photo"),
         ("/pics/sky.fit", "sky", "fit"),
         ("cat.jpeg", "cat", "jpeg"),
         ("swatches.aco", "swatches", "aco"),
@@ -998,11 +998,11 @@ fn psb_is_its_own_save_type() {
 #[test]
 fn save_types_list_the_document_formats_then_the_rest_by_name() {
     let names: Vec<&str> = SAVE_FILTERS.iter().map(|(name, _)| *name).collect();
-    assert_eq!(names[..3], ["PSD Document", "PSB Large Document", "PhotoCraft"]);
+    assert_eq!(names[..3], ["PSD Document", "PSB Large Document", "Freehold Photo"]);
     let key = |name: &&str| name.to_ascii_lowercase();
     assert!(names[3..].is_sorted_by_key(key), "{:?}", &names[3..]);
     let names: Vec<&str> = OPEN_FILTERS.iter().map(|(name, _)| *name).collect();
-    assert_eq!(names[..2], ["Photoshop", "PhotoCraft"]);
+    assert_eq!(names[..2], ["Photoshop", "Freehold Photo"]);
     let formats = names.iter().position(|name| *name == "Brushes").expect("the app's own resources");
     assert!(names[2..formats].is_sorted_by_key(key), "{:?}", &names[2..formats]);
 }

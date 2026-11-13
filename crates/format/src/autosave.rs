@@ -77,7 +77,7 @@ impl Autosaver {
         let (tx, rx) = mpsc::channel::<Job>();
         let last = Arc::new(Mutex::new(None));
         let completed = Arc::new(Mutex::new(Vec::new()));
-        let bundle = dir.join(format!("{key}.pcraft"));
+        let bundle = dir.join(format!("{key}.free-photo"));
         let sidecar = dir.join(format!("{key}.json"));
         let last2 = last.clone();
         let completed2 = completed.clone();
@@ -95,7 +95,7 @@ impl Autosaver {
     }
 
     pub fn bundle_path(&self) -> PathBuf {
-        self.dir.join(format!("{}.pcraft", self.key))
+        self.dir.join(format!("{}.free-photo", self.key))
     }
 
     /// Queue a snapshot for saving (returns immediately). Existing callers that only
@@ -286,7 +286,7 @@ pub fn list_recovery(recovery_dir: &Path) -> Vec<RecoveryEntry> {
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
-            name.strip_suffix(".json").or_else(|| name.strip_suffix(".pcraft")).map(str::to_string)
+            name.strip_suffix(".json").or_else(|| name.strip_suffix(".free-photo")).map(str::to_string)
         })
         .collect();
     let mut out: Vec<RecoveryEntry> = keys.iter().filter_map(|key| recovery_entry(recovery_dir, key)).collect();
@@ -297,7 +297,7 @@ pub fn list_recovery(recovery_dir: &Path) -> Vec<RecoveryEntry> {
 /// `key`'s entry. The sidecar is tried again last: it can appear after the first look, once the
 /// bundle it describes is committed, and is never removed by a save.
 fn recovery_entry(recovery_dir: &Path, key: &str) -> Option<RecoveryEntry> {
-    let bundle = recovery_dir.join(format!("{key}.pcraft"));
+    let bundle = recovery_dir.join(format!("{key}.free-photo"));
     sidecar_entry(recovery_dir, key, &bundle).or_else(|| sidecarless_entry(recovery_dir, &bundle)).or_else(|| sidecar_entry(recovery_dir, key, &bundle))
 }
 
@@ -313,7 +313,7 @@ fn sidecar_entry(recovery_dir: &Path, key: &str, bundle: &Path) -> Option<Recove
 /// manifest (read like a load reads it) and its modification time. Incomplete bundles (no
 /// readable manifest) and bundles with anything at the sidecar's path are not entries.
 fn sidecarless_entry(recovery_dir: &Path, bundle: &Path) -> Option<RecoveryEntry> {
-    let key = bundle.file_name()?.to_str()?.strip_suffix(".pcraft")?;
+    let key = bundle.file_name()?.to_str()?.strip_suffix(".free-photo")?;
     if !std::fs::symlink_metadata(bundle).is_ok_and(|m| m.is_dir())
         || key.is_empty()
         || sanitize(key) != key
@@ -457,7 +457,7 @@ fn sweep_orphans(recovery_dir: &Path, min_age: std::time::Duration) {
             continue;
         }
         let name = e.file_name();
-        let Some(key) = name.to_str().and_then(|n| n.strip_suffix(".pcraft")) else { continue };
+        let Some(key) = name.to_str().and_then(|n| n.strip_suffix(".free-photo")) else { continue };
         if key.is_empty() || sanitize(key) != key {
             continue;
         }
@@ -512,7 +512,7 @@ fn remove_entry(dir: &Path, key: &str) -> Result<()> {
     if sanitize(key) != key {
         return Err(FormatError::corrupt("recovery entry key contains path components"));
     }
-    let bundle = dir.join(format!("{key}.pcraft"));
+    let bundle = dir.join(format!("{key}.free-photo"));
     if bundle.exists() {
         std::fs::remove_dir_all(bundle)?;
     }
@@ -561,11 +561,11 @@ mod tests {
         saver.request(doc.clone(), 1, None, SaveOptions::default());
         assert!(saver.flush().is_some_and(|r| r.is_ok()));
         // A first autosave that crashed before its sidecar was written.
-        let orphan = dir.join("doc-crashed-1.pcraft");
+        let orphan = dir.join("doc-crashed-1.free-photo");
         std::fs::create_dir_all(orphan.join("tiles")).unwrap();
         std::fs::write(orphan.join("tiles/abc.zst"), b"partial").unwrap();
         // Stale temp files: another process's (swept) and this process's (kept, may be in flight).
-        let foreign = [dir.join(".kept.json.4294967294-3.pcsave.tmp"), dir.join("kept.pcraft/.manifest.json.4294967294-0.pcsave.tmp")];
+        let foreign = [dir.join(".kept.json.4294967294-3.pcsave.tmp"), dir.join("kept.free-photo/.manifest.json.4294967294-0.pcsave.tmp")];
         let own = dir.join(format!(".kept.json.{}-9.pcsave.tmp", std::process::id()));
         for p in foreign.iter().chain([&own]) {
             std::fs::write(p, b"tmp").unwrap();
@@ -635,18 +635,18 @@ mod tests {
         assert_eq!(recover(&entries[0]).unwrap(), *doc);
 
         sweep_orphans(&dir, std::time::Duration::ZERO);
-        assert!(dir.join("first.pcraft").is_dir(), "aged cleanup keeps a committed bundle");
+        assert!(dir.join("first.free-photo").is_dir(), "aged cleanup keeps a committed bundle");
 
         // Incomplete bundles (no manifest, or one that does not read) are neither listed nor kept.
-        let partial = dir.join("partial.pcraft");
+        let partial = dir.join("partial.free-photo");
         std::fs::create_dir_all(partial.join("tiles")).unwrap();
-        let broken = dir.join("broken.pcraft");
+        let broken = dir.join("broken.free-photo");
         std::fs::create_dir_all(&broken).unwrap();
         std::fs::write(broken.join("manifest.json"), b"{").unwrap();
         assert_eq!(list_recovery(&dir).len(), 1);
         sweep_orphans(&dir, std::time::Duration::ZERO);
         assert!(!partial.exists() && !broken.exists());
-        assert!(dir.join("first.pcraft").is_dir());
+        assert!(dir.join("first.free-photo").is_dir());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -671,7 +671,7 @@ mod tests {
         // A bundle whose `tiles` links elsewhere: the sweep leaves the linked folder's files.
         let stale = outside.join(".x.4294967294-0.pcsave.tmp");
         std::fs::write(&stale, b"tmp").unwrap();
-        let bundle = dir.join("doc-1.pcraft");
+        let bundle = dir.join("doc-1.free-photo");
         std::fs::create_dir_all(&bundle).unwrap();
         std::os::unix::fs::symlink(&outside, bundle.join(craft_pcraft_format::TILES_DIR)).unwrap();
         std::fs::write(dir.join("doc-1.json"), b"{}").unwrap();

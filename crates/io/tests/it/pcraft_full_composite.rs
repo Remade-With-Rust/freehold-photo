@@ -47,12 +47,12 @@ fn flattened(doc: &Document) -> Vec<u8> {
 fn a_default_save_writes_the_bundle_without_the_full_composite() {
     for depth in SampleType::ALL {
         let d = doc(1500, 700, depth);
-        let bytes = export(&d, "a.pcraft", &ExportOptions::default()).expect("export").bytes;
+        let bytes = export(&d, "a.free-photo", &ExportOptions::default()).expect("export").bytes;
         assert_eq!(photocraft_format::read_full_composite(&bytes).expect("manifest"), None, "{depth:?}");
         assert!(ZipReader::new(&bytes).expect("zip").find("composite/full.png").is_none(), "{depth:?}");
         // The bytes a save wrote before the option: the bundle with its two previews alone.
         let mut named = d.clone();
-        named.name = "a.pcraft".into();
+        named.name = "a.free-photo".into();
         let previews = photocraft_format::SaveOptions {
             thumbnail: Some(photocraft_compose::thumbnail(&named, 256)),
             composite: Some(photocraft_compose::thumbnail(&named, 1024)),
@@ -66,13 +66,13 @@ fn a_default_save_writes_the_bundle_without_the_full_composite() {
 fn a_pcraft_save_writes_the_flattened_document_at_its_canvas_size() {
     for depth in SampleType::ALL {
         let d = doc(300, 200, depth);
-        let bytes = export(&d, "a.pcraft", &on()).expect("export").bytes;
+        let bytes = export(&d, "a.free-photo", &on()).expect("export").bytes;
         let (size, pixels) = full_composite(&bytes);
         assert_eq!(size, (300, 200), "{depth:?}");
         assert!(pixels == flattened(&d), "{depth:?}: the full-size composite differs from the flattened document");
         assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[3] == 0), "{depth:?}: transparent pixels stay transparent");
         let mut saved = d.clone();
-        saved.name = "a.pcraft".into();
+        saved.name = "a.free-photo".into();
         assert_eq!(photocraft_format::load_from_bytes(&bytes).expect("load"), saved, "{depth:?}");
     }
 }
@@ -80,7 +80,7 @@ fn a_pcraft_save_writes_the_flattened_document_at_its_canvas_size() {
 #[test]
 fn a_document_larger_than_the_preview_keeps_its_full_size() {
     let d = doc(1500, 700, SampleType::U8);
-    let bytes = export(&d, "a.pcraft", &on()).expect("export").bytes;
+    let bytes = export(&d, "a.free-photo", &on()).expect("export").bytes;
     let (size, pixels) = full_composite(&bytes);
     assert_eq!(size, (1500, 700));
     assert!(pixels == flattened(&d), "the full-size composite differs from the flattened document");
@@ -92,7 +92,7 @@ fn a_document_larger_than_the_preview_keeps_its_full_size() {
 fn the_full_composite_carries_the_profile_of_its_pixels() {
     use photocraft_cms::{Builtin, ColorSpace, Profile};
     let full_icc = |d: &Document| {
-        let bytes = export(d, "a.pcraft", &on()).expect("export").bytes;
+        let bytes = export(d, "a.free-photo", &on()).expect("export").bytes;
         let png = ZipReader::new(&bytes).expect("zip").read_by_name("composite/full.png", usize::MAX).expect("entry");
         photocraft_codecs::decode(&png).expect("png").icc.expect("an embedded profile")
     };
@@ -123,7 +123,7 @@ fn a_canvas_past_the_render_limit_is_saved_without_it() {
     let mut d = doc(64, 64, SampleType::U8);
     d.size = Size::new(40_000, 30_000);
     assert!(photocraft_io::pcraft_full_composite(&d).is_none());
-    let bytes = export(&d, "a.pcraft", &on()).expect("export").bytes;
+    let bytes = export(&d, "a.free-photo", &on()).expect("export").bytes;
     assert_eq!(photocraft_format::read_full_composite(&bytes).expect("manifest"), None);
     assert!(ZipReader::new(&bytes).expect("zip").find("composite/full.png").is_none());
 }
@@ -134,7 +134,7 @@ fn a_sparse_canvas_past_the_composite_memory_budget_is_saved_without_it() {
     let mut d = doc(64, 64, SampleType::U8);
     d.size = Size::new(8193, 8192);
     assert!(photocraft_io::pcraft_full_composite(&d).is_none());
-    let bytes = export(&d, "a.pcraft", &on()).expect("export").bytes;
+    let bytes = export(&d, "a.free-photo", &on()).expect("export").bytes;
     assert_eq!(photocraft_format::read_full_composite(&bytes).expect("manifest"), None);
     assert!(ZipReader::new(&bytes).expect("zip").find("composite/full.png").is_none());
 }

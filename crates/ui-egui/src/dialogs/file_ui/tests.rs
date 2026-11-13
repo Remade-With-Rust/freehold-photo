@@ -234,7 +234,7 @@ fn droplet_folder_follows_the_document_or_uses_a_safe_fallback() {
     }
     #[cfg(not(target_os = "macos"))]
     assert_eq!(fallback, ".");
-    app.session.active_mut().unwrap().path = Some("/tmp/photocraft/drawing.pcraft".into());
+    app.session.active_mut().unwrap().path = Some("/tmp/photocraft/drawing.free-photo".into());
     assert_eq!(droplet_default_dir(&app), "/tmp/photocraft");
 }
 
@@ -244,7 +244,7 @@ fn droplet_folder_follows_the_document_or_uses_a_safe_fallback() {
 fn create_droplet_saves_the_selected_sets_action_among_same_named_ones() {
     let (mut app, ctx) = app();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("b.pcdroplet").to_string_lossy().into_owned();
+    let path = dir.path().join("b.free-photo-droplet").to_string_lossy().into_owned();
     app.run("file.new", json!({"width": 2, "height": 1})).unwrap();
     let mut list = Vec::new();
     for (set, step) in [("A", "image.adjustments.invert"), ("B", "image.imageRotation.90cw")] {
@@ -273,7 +273,7 @@ fn create_droplet_uses_the_action_selected_in_the_form() {
     let dir = tempfile::tempdir().unwrap();
     let input = dir.path().join("source.png").to_string_lossy().into_owned();
     let output = dir.path().join("out").to_string_lossy().into_owned();
-    let path = dir.path().join("chosen.pcdroplet").to_string_lossy().into_owned();
+    let path = dir.path().join("chosen.free-photo-droplet").to_string_lossy().into_owned();
     app.run("file.new", json!({"width": 2, "height": 1})).unwrap();
     app.run("file.saveACopy", json!({"path": input})).unwrap();
     app.session.actions.list = vec![
@@ -297,7 +297,7 @@ fn create_droplet_uses_the_action_selected_in_the_form() {
     let image = photocraft_io::import("source.png", &std::fs::read(result["files"][0].as_str().unwrap()).unwrap()).unwrap().document;
     assert_eq!((image.size.width, image.size.height), (1, 2));
 
-    let cancelled = dir.path().join("cancelled.pcdroplet");
+    let cancelled = dir.path().join("cancelled.free-photo-droplet");
     let id = crate::menus::invoke(&mut app, &ctx, "file.automate.createDroplet", json!({})).unwrap()["dialog"].as_u64().unwrap();
     app.ui.dialog_mut(id).unwrap().fields.insert("path".into(), json!(cancelled.to_string_lossy()));
     crate::dialogs::cancel(&mut app, id).unwrap();

@@ -209,7 +209,7 @@ fn image_processor_open_embeds_relative_links_from_each_documents_own_folder() {
         add(&mut s, name, 8, color).unwrap();
         s.execute("file.saveACopy", json!({"path": asset})).unwrap();
         sources.push(std::fs::read(&asset).unwrap());
-        s.active_mut().unwrap().path = Some(folder.join(format!("{name}.pcraft")).to_string_lossy().into_owned());
+        s.active_mut().unwrap().path = Some(folder.join(format!("{name}.free-photo")).to_string_lossy().into_owned());
         s.execute("file.placeLinked", json!({"path": asset})).unwrap();
         let layer = s.active().unwrap().active_layer.unwrap();
         s.edit("Relative link", |doc, _| {

@@ -26,7 +26,7 @@ use std::time::SystemTime;
 use log::LevelFilter;
 
 /// The current log file's name inside the log directory.
-pub const LOG_FILE: &str = "photocraft.log";
+pub const LOG_FILE: &str = "freehold-photo.log";
 /// How many previous logs are kept (`photocraft.1.log` … `photocraft.<KEEP>.log`).
 pub const KEEP: usize = 2;
 /// The log file stops growing past this size (a runaway warning can't fill the disk).
@@ -124,29 +124,29 @@ fn utc_parts(secs: i64, nanos: u32) -> (i64, chrono::NaiveDateTime) {
 }
 
 fn numbered(dir: &Path, n: usize) -> PathBuf {
-    if n == 0 { dir.join(LOG_FILE) } else { dir.join(format!("photocraft.{n}.log")) }
+    if n == 0 { dir.join(LOG_FILE) } else { dir.join(format!("freehold-photo.{n}.log")) }
 }
 
 /// Held by the instance that writes [`LOG_FILE`], from its start until it exits. A separate lock
 /// file rather than a lock on the log itself: Windows locks are mandatory, and a locked log could
 /// not be opened for a bug report while the app runs.
-pub const OWNER_LOCK: &str = "photocraft.lock";
+pub const OWNER_LOCK: &str = "freehold-photo.lock";
 /// Held while one start rotates and prunes the logs, so two starts at once can't interleave.
 pub const ROTATE_LOCK: &str = "rotate.lock";
 
 /// The log of an instance started while another one was writing [`LOG_FILE`].
 fn instance_log(dir: &Path, pid: u32) -> PathBuf {
-    dir.join(format!("photocraft-{pid}.log"))
+    dir.join(format!("freehold-photo-{pid}.log"))
 }
 
 /// The lock file that marks [`instance_log`] as in use.
 fn instance_lock(dir: &Path, pid: u32) -> PathBuf {
-    dir.join(format!("photocraft-{pid}.lock"))
+    dir.join(format!("freehold-photo-{pid}.lock"))
 }
 
 /// The process id in an [`instance_log`] file name.
 fn instance_pid(name: &str) -> Option<u32> {
-    let digits = name.strip_prefix("photocraft-")?.strip_suffix(".log")?;
+    let digits = name.strip_prefix("freehold-photo-")?.strip_suffix(".log")?;
     if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -394,7 +394,7 @@ mod tests {
 
     fn temp_dir(tag: &str) -> PathBuf {
         static N: AtomicUsize = AtomicUsize::new(0);
-        let d = std::env::temp_dir().join(format!("photocraft-logging-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        let d = std::env::temp_dir().join(format!("freehold-photo-logging-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -487,9 +487,9 @@ mod tests {
             std::fs::write(&path, format!("run {run}")).expect("write");
         }
         assert_eq!(std::fs::read_to_string(dir.join(LOG_FILE)).expect("current"), "run 4");
-        assert_eq!(std::fs::read_to_string(dir.join("photocraft.1.log")).expect("1"), "run 3");
-        assert_eq!(std::fs::read_to_string(dir.join("photocraft.2.log")).expect("2"), "run 2");
-        assert!(!dir.join("photocraft.3.log").exists(), "only {KEEP} old logs are kept");
+        assert_eq!(std::fs::read_to_string(dir.join("freehold-photo.1.log")).expect("1"), "run 3");
+        assert_eq!(std::fs::read_to_string(dir.join("freehold-photo.2.log")).expect("2"), "run 2");
+        assert!(!dir.join("freehold-photo.3.log").exists(), "only {KEEP} old logs are kept");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -509,12 +509,12 @@ mod tests {
         }
         first.file.write_all(b"first, after\n").expect("write");
         assert_eq!(read(&dir.join(LOG_FILE)), "first, before\nfirst, after\n");
-        assert!(!dir.join("photocraft.1.log").exists(), "the running instance's log was rotated");
+        assert!(!dir.join("freehold-photo.1.log").exists(), "the running instance's log was rotated");
         // Once the first instance is gone, the next start rotates as before.
         drop(first);
         let third = rotate(&dir).expect("third start");
         assert_eq!(third.path, dir.join(LOG_FILE));
-        assert_eq!(read(&dir.join("photocraft.1.log")), "first, before\nfirst, after\n");
+        assert_eq!(read(&dir.join("freehold-photo.1.log")), "first, before\nfirst, after\n");
         drop(third);
         let _ = std::fs::remove_dir_all(&dir);
     }

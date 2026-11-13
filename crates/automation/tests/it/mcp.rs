@@ -107,7 +107,7 @@ async fn lists_expected_tools() {
         assert!(t.description.as_ref().is_some_and(|d| !d.is_empty()));
     }
     let info = client.peer_info().expect("server info");
-    assert_eq!(info.server_info.as_ref().unwrap().name, "photocraft");
+    assert_eq!(info.server_info.as_ref().unwrap().name, "freehold-photo");
     assert!(info.instructions.as_ref().is_some_and(|i| i.contains("command_list")));
     client.cancel().await.unwrap();
 }
@@ -137,8 +137,8 @@ async fn headless_edit_render_save_roundtrip() {
     let decoded = photocraft_codecs::decode(&png).unwrap();
     assert_eq!(decoded.dimensions(), (32, 24));
 
-    let r = json_of(&call(&client, "doc_save", json!({"path": "agent.pcraft"})).await);
-    assert_eq!(r["path"], "agent.pcraft");
+    let r = json_of(&call(&client, "doc_save", json!({"path": "agent.free-photo"})).await);
+    assert_eq!(r["path"], "agent.free-photo");
     let png_path = dir.join("agent.png");
     json_of(&call(&client, "doc_export", json!({"path": "agent.png"})).await);
     let jpg_path = dir.join("agent.jpg");
@@ -147,7 +147,7 @@ async fn headless_edit_render_save_roundtrip() {
     assert!(std::fs::metadata(&jpg_path).unwrap().len() > 100);
 
     // Re-open the native file: identical layer tree.
-    let o = json_of(&call(&client, "doc_open", json!({"path": "agent.pcraft"})).await);
+    let o = json_of(&call(&client, "doc_open", json!({"path": "agent.free-photo"})).await);
     assert_eq!(o["index"], 1);
     let doc2 = json_of(&call(&client, "doc_inspect", json!({"index": 1})).await);
     assert_eq!(doc2["layers"].as_array().unwrap().len(), 2);
@@ -360,9 +360,9 @@ async fn bridge_doc_save_rejects_headless_only_options_instead_of_saving_with_de
         json!({"path": "out.jpg", "quality": 50}),
         json!({"path": "out.png", "format": "png"}),
         json!({"path": "out.tif", "tiffLayers": true}),
-        json!({"path": "out.pcraft", "pcraftFullComposite": true}),
-        json!({"path": "out.pcraft", "pcraftFullComposite": false}),
-        json!({"path": "out.pcraft", "index": 0}),
+        json!({"path": "out.free-photo", "pcraftFullComposite": true}),
+        json!({"path": "out.free-photo", "pcraftFullComposite": false}),
+        json!({"path": "out.free-photo", "index": 0}),
     ] {
         let r = call(&client, "doc_save", params.clone()).await;
         assert_eq!(r.is_error, Some(true), "{params}: {:?}", text(&r));
@@ -689,8 +689,8 @@ async fn affinity_preview_warns_and_requires_a_new_save_path() {
         assert!(text(&native).contains("Affinity export"));
         assert_eq!(std::fs::read(dir.join(name)).unwrap(), bytes);
     }
-    json_of(&call(&client, "doc_save", json!({"path": "copy.pcraft"})).await);
-    assert_eq!(json_of(&call(&client, "doc_save", json!({})).await)["path"], "copy.pcraft");
+    json_of(&call(&client, "doc_save", json!({"path": "copy.free-photo"})).await);
+    assert_eq!(json_of(&call(&client, "doc_save", json!({})).await)["path"], "copy.free-photo");
     assert_eq!(std::fs::read(dir.join("source.af")).unwrap(), bytes);
     client.cancel().await.unwrap();
     cleanup(&dir);
@@ -733,8 +733,8 @@ async fn save_without_path_never_flattens_over_the_opened_file() {
 
     // Once saved as .pcraft, a flat-born document saves in place there.
     json_of(&call(&client, "doc_select", json!({"index": 0})).await);
-    json_of(&call(&client, "doc_save", json!({"path": "work.pcraft"})).await);
-    assert_eq!(json_of(&call(&client, "doc_save", json!({})).await)["path"], "work.pcraft");
+    json_of(&call(&client, "doc_save", json!({"path": "work.free-photo"})).await);
+    assert_eq!(json_of(&call(&client, "doc_save", json!({})).await)["path"], "work.free-photo");
     assert_eq!(std::fs::read(dir.join("seed.png")).unwrap(), png);
 
     // A template opens untitled, without its path.
@@ -757,15 +757,15 @@ async fn ordered_read_roots_preserve_save_identity_over_mcp() {
         let mut fixture = photocraft_automation::Headless::new();
         fixture.command_run("file.new", json!({"width": width, "height": 5, "background": background})).unwrap();
         fixture.command_run("layer.new.layer", json!({"name": "Source marker"})).unwrap();
-        let bytes = photocraft_automation::files::save_bytes(&fixture.session.active().unwrap().doc, "same.pcraft", None, &Default::default()).unwrap().0;
-        std::fs::write(root.join("same.pcraft"), bytes).unwrap();
+        let bytes = photocraft_automation::files::save_bytes(&fixture.session.active().unwrap().doc, "same.free-photo", None, &Default::default()).unwrap().0;
+        std::fs::write(root.join("same.free-photo"), bytes).unwrap();
     }
-    let original_library = std::fs::read(library.join("same.pcraft")).unwrap();
-    let original_work = std::fs::read(work.join("same.pcraft")).unwrap();
+    let original_library = std::fs::read(library.join("same.free-photo")).unwrap();
+    let original_work = std::fs::read(work.join("same.free-photo")).unwrap();
     let workspace = AuthorizedWorkspace::with_read_roots([library.as_path(), work.as_path()], Some(work.as_path())).unwrap();
     let client = connect(PhotocraftMcp::headless_with_workspace(workspace)).await;
 
-    assert_eq!(json_of(&call(&client, "doc_open", json!({"path": "same.pcraft"})).await)["width"], 11);
+    assert_eq!(json_of(&call(&client, "doc_open", json!({"path": "same.free-photo"})).await)["width"], 11);
     json_of(&call(&client, "command_run", json!({"id": "layer.new.layer", "params": {"name": "Library edit"}})).await);
     let before = json_of(&call(&client, "session_list", json!({})).await);
     assert!(before["documents"][0]["path"].is_null());
@@ -774,18 +774,18 @@ async fn ordered_read_roots_preserve_save_identity_over_mcp() {
     assert_eq!(denied.is_error, Some(true));
     assert!(text(&denied).contains("pass `path`"), "{}", text(&denied));
     assert_eq!(json_of(&call(&client, "session_list", json!({})).await), before);
-    assert_eq!(std::fs::read(library.join("same.pcraft")).unwrap(), original_library);
-    assert_eq!(std::fs::read(work.join("same.pcraft")).unwrap(), original_work);
+    assert_eq!(std::fs::read(library.join("same.free-photo")).unwrap(), original_library);
+    assert_eq!(std::fs::read(work.join("same.free-photo")).unwrap(), original_work);
 
-    json_of(&call(&client, "doc_save", json!({"path": "same.pcraft"})).await);
+    json_of(&call(&client, "doc_save", json!({"path": "same.free-photo"})).await);
     json_of(&call(&client, "command_run", json!({"id": "layer.new.layer", "params": {"name": "Work edit"}})).await);
-    assert_eq!(json_of(&call(&client, "doc_save", json!({})).await)["path"], "same.pcraft");
-    let reopened = json_of(&call(&client, "doc_open", json!({"path": work.join("same.pcraft").to_string_lossy()})).await);
+    assert_eq!(json_of(&call(&client, "doc_save", json!({})).await)["path"], "same.free-photo");
+    let reopened = json_of(&call(&client, "doc_open", json!({"path": work.join("same.free-photo").to_string_lossy()})).await);
     assert_eq!(reopened["width"], 11);
     assert_eq!(json_of(&call(&client, "doc_inspect", json!({})).await)["layers"][0]["name"], "Work edit");
     assert_eq!(json_of(&call(&client, "session_list", json!({})).await)["documents"][0]["dirty"], false);
-    assert_eq!(std::fs::read(library.join("same.pcraft")).unwrap(), original_library);
-    assert_ne!(std::fs::read(work.join("same.pcraft")).unwrap(), original_work);
+    assert_eq!(std::fs::read(library.join("same.free-photo")).unwrap(), original_library);
+    assert_ne!(std::fs::read(work.join("same.free-photo")).unwrap(), original_work);
     client.cancel().await.unwrap();
     cleanup(&base);
 }
@@ -1042,9 +1042,9 @@ async fn smart_object_commands_refuse_real_linked_files_without_changing_the_ses
     let state = session.active_mut().unwrap();
     let LayerContent::Smart(smart) = &mut std::sync::Arc::make_mut(&mut state.doc).layers[0].content else { panic!("smart object") };
     smart.source = SmartSource::Linked { path: dir.join("external.png").to_string_lossy().into_owned() };
-    std::fs::write(dir.join("parent.pcraft"), photocraft_engine::smart_cmds::encode_source(&state.doc).unwrap()).unwrap();
+    std::fs::write(dir.join("parent.free-photo"), photocraft_engine::smart_cmds::encode_source(&state.doc).unwrap()).unwrap();
     let client = connect(headless_in(&dir)).await;
-    json_of(&call(&client, "doc_open", json!({"path": "parent.pcraft"})).await);
+    json_of(&call(&client, "doc_open", json!({"path": "parent.free-photo"})).await);
     let before = json_of(&call(&client, "doc_inspect", json!({})).await);
     for id in ["layer.smartObjects.editContents", "layer.smartObjects.convertToLayers"] {
         let response = call(&client, "command_run", json!({"id": id, "params": {"layer": layer}})).await;
@@ -1576,7 +1576,7 @@ async fn convention_unknown_arguments_name_the_key_without_side_effects() {
 async fn convention_resources_are_live_json() {
     let client = connect(PhotocraftMcp::headless()).await;
     let resources = client.list_all_resources().await.unwrap();
-    for uri in ["photocraft://document", "photocraft://commands"] {
+    for uri in ["freehold-photo://document", "freehold-photo://commands"] {
         assert!(resources.iter().any(|r| r.uri == uri));
     }
     let read = async |uri: &str| {
@@ -1584,9 +1584,9 @@ async fn convention_resources_are_live_json() {
         let v = serde_json::to_value(r).unwrap();
         serde_json::from_str::<Value>(v["contents"][0]["text"].as_str().unwrap()).unwrap()
     };
-    assert!(read("photocraft://document").await["document"].is_null());
+    assert!(read("freehold-photo://document").await["document"].is_null());
     json_of(&call(&client, "doc_new", json!({"width":8,"height":6})).await);
-    assert_eq!(read("photocraft://document").await["width"], 8);
+    assert_eq!(read("freehold-photo://document").await["width"], 8);
     // Edit › Purge › All is enabled while the process-wide effect, mask and stack caches hold
     // anything, and the other tests in this binary fill and purge those caches concurrently, so
     // its `enabled` flag and paired `disabledReason` can flip between the two reads. Validate
@@ -1603,10 +1603,10 @@ async fn convention_resources_are_live_json() {
         }
         v
     };
-    let commands = stable(read("photocraft://commands").await);
+    let commands = stable(read("freehold-photo://commands").await);
     assert!(commands.as_array().is_some_and(|a| a.len() > 100), "{commands}");
     assert_eq!(commands, stable(json_of(&call(&client, "command_list", json!({})).await)));
-    assert!(client.read_resource(rmcp::model::ReadResourceRequestParams::new("photocraft://missing")).await.is_err());
+    assert!(client.read_resource(rmcp::model::ReadResourceRequestParams::new("freehold-photo://missing")).await.is_err());
     let preview = call(&client, "render_preview", json!({"max_side":4})).await;
     assert!(preview.content.iter().any(|c| c.as_image().is_some()));
     client.cancel().await.unwrap();

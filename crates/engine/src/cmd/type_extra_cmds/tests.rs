@@ -748,9 +748,9 @@ fn installed_postscript_face_is_not_missing_or_replaced() {
     let mut s = session(8);
     let (id, created) = guessed_family_layer(&mut s, "test", Some("Inter-SemiBold"));
     let bytes = photocraft_format::save_to_bytes(&s.active().unwrap().doc, &Default::default()).unwrap();
-    let reopened = photocraft_io::import("reopened.pcraft", &bytes).unwrap().document;
+    let reopened = photocraft_io::import("reopened.free-photo", &bytes).unwrap().document;
     let LayerContent::Text(t) = &reopened.layer(id).unwrap().content else { panic!("text") };
-    assert_eq!(t.char_runs()[0].style.font_family, "Imported Wrong Family", ".pcraft open keeps the stored label");
+    assert_eq!(t.char_runs()[0].style.font_family, "Imported Wrong Family", ".free-photo open keeps the stored label");
     let on_open = missing_font_warnings(&reopened);
     s.add_document(reopened, None);
     let replaced = s.execute("type.replaceAllMissingFonts", json!({})).unwrap()["replaced"].clone();

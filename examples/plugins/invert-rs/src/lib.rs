@@ -15,8 +15,8 @@ const MANIFEST: &str = r#"{
   "name": "Invert (WebAssembly)",
   "version": "1.0.0",
   "kind": "filter",
-  "author": "PhotoCraft contributors",
-  "description": "Inverts the colour channels; an example of the PhotoCraft plug-in ABI.",
+  "author": "Freehold Photo contributors",
+  "description": "Inverts the colour channels; an example of the Freehold Photo plug-in ABI.",
   "params": {}
 }"#;
 

@@ -1912,23 +1912,23 @@ fn full_composite_preference_controls_the_pcraft_full_size_composite() {
     let dir = tmp("full-composite");
     let mut s = session(300, 200, 16);
     let full = |path: &str| photocraft_format::read_full_composite(&std::fs::read(path).unwrap()).unwrap().is_some();
-    let out = join(&dir, "default.pcraft");
+    let out = join(&dir, "default.free-photo");
     s.execute("file.saveACopy", json!({"path": out})).unwrap();
     assert!(!full(&out), "off by default");
     for on in [true, false] {
         s.edit_prefs(|p| p.file_handling.pcraft_full_composite = on);
-        let out = join(&dir, &format!("{on}.pcraft"));
+        let out = join(&dir, &format!("{on}.free-photo"));
         s.execute("file.saveACopy", json!({"path": out})).unwrap();
         assert_eq!(full(&out), on, "preference {on}");
-        let out = join(&dir, &format!("{on} param.pcraft"));
+        let out = join(&dir, &format!("{on} param.free-photo"));
         s.execute("file.saveACopy", json!({"path": out, "pcraftFullComposite": !on})).unwrap();
         assert_eq!(full(&out), !on, "preference {on}, param {}", !on);
     }
-    let out = join(&dir, "null param.pcraft");
+    let out = join(&dir, "null param.free-photo");
     s.execute("file.saveACopy", json!({"path": out, "pcraftFullComposite": null})).unwrap();
     assert!(!full(&out), "null takes the preference");
     for bad in [json!("true"), json!(1)] {
-        let out = join(&dir, "bad param.pcraft");
+        let out = join(&dir, "bad param.free-photo");
         let err = s.execute("file.saveACopy", json!({"path": out, "pcraftFullComposite": bad})).unwrap_err().to_string();
         assert!(err.contains("`pcraftFullComposite` must be true or false"), "{bad}: {err}");
         assert!(!std::path::Path::new(&out).exists(), "{bad}: nothing is written");
@@ -2536,14 +2536,14 @@ fn flatten_all_layer_effects_keeps_masks() {
         assert_eq!(doc(&s).layer(id2).unwrap().mask, m2);
         // The masks survive a `.pcraft` save and reopen.
         let dir = tmp("flatten-effects-masks");
-        let path = join(&dir, "masks.pcraft");
+        let path = join(&dir, "masks.free-photo");
         save_doc(doc(&s), &path, None).unwrap();
         let bytes = std::fs::read(&path).unwrap();
         let mut s2 = Session::new();
-        open_bytes_as(&mut s2, "masks.pcraft", &bytes, None, None).unwrap();
+        open_bytes_as(&mut s2, "masks.free-photo", &bytes, None, None).unwrap();
         let layers: Vec<_> = doc(&s2).walk().into_iter().map(|(_, _, l)| l).collect();
-        assert!(layers.iter().any(|l| l.mask == m1 && l.vector_mask == v1), "the raster and vector masks survive .pcraft");
-        assert!(layers.iter().any(|l| l.mask == m2), "the disabled mask survives .pcraft");
+        assert!(layers.iter().any(|l| l.mask == m1 && l.vector_mask == v1), "the raster and vector masks survive .free-photo");
+        assert!(layers.iter().any(|l| l.mask == m2), "the disabled mask survives .free-photo");
     }
 }
 
@@ -3310,7 +3310,7 @@ fn guide_layouts() {
 
 #[test]
 fn only_layered_files_save_in_place() {
-    for path in ["a.psd", "dir/a.PSB", r"C:\w\a.pcraft", "my.dir/a.psd", "a.ora", "dir/A.ORA"] {
+    for path in ["a.psd", "dir/a.PSB", r"C:\w\a.free-photo", "my.dir/a.psd", "a.ora", "dir/A.ORA"] {
         assert!(saves_in_place(path), "{path}");
     }
     // Flat formats, no extension, a dotted folder with an extensionless file, a dot file.
@@ -3327,7 +3327,7 @@ fn openraster_holds_a_document_only_when_it_drops_nothing() {
     let mut s = session(16, 16, 8);
     s.execute("layer.new.layer", json!({})).unwrap();
     let plain = doc(&s).clone();
-    for p in ["a.psd", "a.psb", "a.pcraft", "a.ora", "A.ORA"] {
+    for p in ["a.psd", "a.psb", "a.free-photo", "a.ora", "A.ORA"] {
         assert!(holds_at(&plain, p), "{p}");
     }
     for p in ["a.png", "a.tif", "a", ""] {
@@ -3426,7 +3426,7 @@ fn batch_reports_inputs_that_share_an_output_name() {
     let other = join(&dir, "other");
     std::fs::create_dir_all(&other).unwrap();
     png(&other, "a.png", 8, 8, "#ffffff");
-    let droplet = join(&dir, "d.pcdroplet");
+    let droplet = join(&dir, "d.free-photo-droplet");
     std::fs::write(&droplet, json!({"photocraftDroplet": 1, "name": "d", "action": {"steps": []}, "options": {"format": "png"}}).to_string()).unwrap();
     let out = join(&dir, "droplet");
     let r = s.execute("file.automate.runDroplet", json!({"droplet": droplet, "input": [join(&input, "a.png"), other], "output": out})).unwrap();
@@ -3967,7 +3967,7 @@ fn sanitize_keeps_windows_device_names_off_the_disk() {
 fn a_droplet_that_runs_itself_stops_at_the_nesting_limit() {
     let dir = tmp("droplet-recursion");
     let input = png(&dir, "a.png", 4, 4, "#ff0000");
-    let droplet = join(&dir, "self.pcdroplet");
+    let droplet = join(&dir, "self.free-photo-droplet");
     let out = join(&dir, "out");
     let step = json!(["file.automate.runDroplet", {"droplet": droplet, "input": [input], "output": out}]);
     std::fs::write(&droplet, json!({"photocraftDroplet": 1, "name": "self", "action": {"steps": [step]}, "options": {"format": "png"}}).to_string()).unwrap();
@@ -3981,7 +3981,7 @@ fn a_droplet_that_runs_itself_stops_at_the_nesting_limit() {
     assert!(!std::path::Path::new(&out).join("a.png").exists());
     // At the limit, the droplet is refused before its file is read (this one doesn't exist).
     s.actions.batch_depth = crate::actions_cmds::MAX_BATCH_DEPTH;
-    let missing = join(&dir, "missing.pcdroplet");
+    let missing = join(&dir, "missing.free-photo-droplet");
     let e = s.execute("file.automate.runDroplet", json!({"droplet": missing, "input": [input], "output": out})).unwrap_err();
     assert!(e.to_string().contains("nested more than"), "{e}");
     let e = s.execute("file.automate.batch", json!({"steps": [], "input": [input], "output": out})).unwrap_err();

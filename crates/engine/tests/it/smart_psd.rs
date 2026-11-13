@@ -92,7 +92,7 @@ fn smart_objects_and_filters_survive_psd() {
         let doc = s.active().unwrap().doc.clone();
         let (_, before) = smart(&doc);
         let SmartSource::Embedded { bytes: pcraft, .. } = &before.source else { panic!("embedded") };
-        let nested = decode_source("x.pcraft", pcraft).unwrap();
+        let nested = decode_source("x.free-photo", pcraft).unwrap();
 
         let out = photocraft_io::export(&doc, "psd", &Default::default()).unwrap();
         assert!(!out.warnings.iter().any(|w| w.contains("pixels")), "{:?}", out.warnings);
@@ -648,7 +648,7 @@ fn cs2_plld_only_smart_object_opens_its_contents() {
     let doc = s.active().unwrap().doc.clone();
     let (_, before) = smart(&doc);
     let SmartSource::Embedded { bytes: pcraft, .. } = &before.source else { panic!("embedded") };
-    let nested = decode_source("x.pcraft", pcraft).unwrap();
+    let nested = decode_source("x.free-photo", pcraft).unwrap();
 
     let back = photocraft_io::import("cs2.psd", &cs2_layout(&doc)).unwrap().document;
     let (bid, after) = smart(&back);

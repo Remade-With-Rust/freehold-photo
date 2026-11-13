@@ -148,15 +148,15 @@ fn droplets_are_written_and_run() {
         )
         .unwrap();
     let dp = r["path"].as_str().unwrap().to_string();
-    assert!(dp.ends_with("Rotate.pcdroplet"));
+    assert!(dp.ends_with("Rotate.free-photo-droplet"));
     let v: Value = serde_json::from_slice(&std::fs::read(&dp).unwrap()).unwrap();
-    assert_eq!(v["photocraftDroplet"], 1);
+    assert_eq!(v["freeholdPhotoDroplet"], 1);
     #[cfg(unix)]
     {
         let shim = r["shim"].as_str().unwrap();
         let text = std::fs::read_to_string(shim).unwrap();
         assert!(text.starts_with("#!/bin/sh") && text.contains("droplet"));
-        assert!(text.contains("/Applications/PhotoCraft.app/Contents/MacOS/photocraft-cli"));
+        assert!(text.contains("/Applications/Freehold Photo.app/Contents/MacOS/freehold-photo-cli"));
         assert!(text.contains("${PHOTOCRAFT_CLI:-}"), "an explicit CLI path must take priority");
         use std::os::unix::fs::PermissionsExt;
         assert_ne!(std::fs::metadata(shim).unwrap().permissions().mode() & 0o111, 0, "executable");
@@ -181,7 +181,7 @@ fn batch_and_droplets_use_the_named_actions_enabled_steps() {
     for command in ["file.automate.batch", "file.automate.createDroplet"] {
         for (i, action) in [json!("Rotate"), json!(1)].into_iter().enumerate() {
             let output = format!("{dir}/{command}-{i}");
-            let p = json!({"action": action, "input": inputs, "output": output, "path": format!("{output}.pcdroplet"), "format": "png", "shim": false});
+            let p = json!({"action": action, "input": inputs, "output": output, "path": format!("{output}.free-photo-droplet"), "format": "png", "shim": false});
             let mut result = s.execute(command, p).unwrap();
             if command == "file.automate.createDroplet" {
                 let droplet: Value = serde_json::from_slice(&std::fs::read(result["path"].as_str().unwrap()).unwrap()).unwrap();
@@ -213,7 +213,7 @@ fn batch_and_droplets_keep_explicit_steps_and_reject_invalid_sources_before_writ
         .enumerate()
         {
             let output = format!("{dir}/{command}-inline-{i}");
-            let mut p = json!({"input": inputs, "output": output, "path": format!("{output}.pcdroplet"), "format": "png", "shim": false});
+            let mut p = json!({"input": inputs, "output": output, "path": format!("{output}.free-photo-droplet"), "format": "png", "shim": false});
             p.as_object_mut().unwrap().extend(source.as_object().unwrap().clone());
             let mut result = s.execute(command, p).unwrap();
             if command == "file.automate.createDroplet" {
@@ -235,7 +235,7 @@ fn batch_and_droplets_keep_explicit_steps_and_reject_invalid_sources_before_writ
         .enumerate()
         {
             let output = format!("{dir}/{command}-rejected-{i}");
-            let path = format!("{output}.pcdroplet");
+            let path = format!("{output}.free-photo-droplet");
             let mut p = json!({"input": inputs, "output": output, "path": path, "format": "png", "shim": false});
             p.as_object_mut().unwrap().extend(source.as_object().unwrap().clone());
             assert!(s.execute(command, p).is_err(), "{command}: {source}");
@@ -414,7 +414,7 @@ fn droplets_carry_the_actions_their_play_steps_call() {
     }
 
     // Droplets written before `calledActions` still run.
-    let old = format!("{dir}/old.pcdroplet");
+    let old = format!("{dir}/old.free-photo-droplet");
     std::fs::write(
         &old,
         json!({"photocraftDroplet": 1, "action": {"steps": [["image.imageRotation.90cw", {}]]}, "options": {"output": format!("{dir}/out-old")}}).to_string(),

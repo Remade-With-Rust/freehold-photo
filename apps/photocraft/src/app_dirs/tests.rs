@@ -39,7 +39,7 @@ fn no_marker_uses_the_platform_dir() {
     if cfg!(target_os = "macos") {
         assert_eq!(dir, root.join("home/Library/Application Support/Photocraft"));
     } else if cfg!(windows) {
-        assert_eq!(dir, root.join("appdata").join("Photocraft"));
+        assert_eq!(dir, root.join("appdata").join("Freehold Photo"));
     } else {
         assert_eq!(dir, root.join("home/.config/photocraft"));
     }
@@ -50,7 +50,7 @@ fn no_marker_uses_the_platform_dir() {
 fn either_marker_keeps_everything_beside_the_exe() {
     for marker in PORTABLE_MARKERS {
         let root = temp("portable");
-        let exe = root.join("PhotoCraft");
+        let exe = root.join("Freehold Photo");
         std::fs::create_dir_all(&exe).unwrap();
         std::fs::write(exe.join(marker), b"").unwrap();
         let d = resolve(fake_home(&root), Some(&exe));
@@ -116,11 +116,11 @@ fn override_wins_over_portable() {
 #[test]
 fn autosaves_stay_out_of_the_roaming_profile() {
     let root = temp("recovery-local");
-    let settings = root.join("appdata").join("Photocraft");
+    let settings = root.join("appdata").join("Freehold Photo");
     let local = root.join("local");
     let env = env_of(&[("LOCALAPPDATA", &local)]);
     let platform = DataDir { dir: Some(settings.clone()), mode: Mode::Platform, warning: None };
-    let expected = if cfg!(windows) { local.join("Photocraft").join("Recovery") } else { settings.join("Recovery") };
+    let expected = if cfg!(windows) { local.join("Freehold Photo").join("Recovery") } else { settings.join("Recovery") };
     assert_eq!(resolve_recovery(&platform, &env), Some(expected));
     for mode in [Mode::Override, Mode::Portable] {
         let d = DataDir { dir: Some(settings.clone()), mode, warning: None };
@@ -141,14 +141,14 @@ fn autosaves_stay_out_of_the_roaming_profile() {
 #[test]
 fn autosaves_go_to_the_xdg_state_folder() {
     let root = temp("recovery-xdg");
-    let settings = root.join("home").join(".config").join("photocraft");
+    let settings = root.join("home").join(".config").join("freehold-photo");
     let home = root.join("home");
     let state = root.join("state");
     let platform = DataDir { dir: Some(settings.clone()), mode: Mode::Platform, warning: None };
     let xdg = !cfg!(windows) && !cfg!(target_os = "macos");
     let expect = |xdg_path: PathBuf| Some(if xdg { xdg_path } else { settings.join("Recovery") });
-    assert_eq!(resolve_recovery(&platform, env_of(&[("XDG_STATE_HOME", &state), ("HOME", &home)])), expect(state.join("photocraft").join("Recovery")));
-    let default = home.join(".local").join("state").join("photocraft").join("Recovery");
+    assert_eq!(resolve_recovery(&platform, env_of(&[("XDG_STATE_HOME", &state), ("HOME", &home)])), expect(state.join("freehold-photo").join("Recovery")));
+    let default = home.join(".local").join("state").join("freehold-photo").join("Recovery");
     assert_eq!(resolve_recovery(&platform, env_of(&[("HOME", &home)])), expect(default.clone()));
     let relative = PathBuf::from("relative/state");
     assert_eq!(resolve_recovery(&platform, env_of(&[("XDG_STATE_HOME", &relative), ("HOME", &home)])), expect(default.clone()));
@@ -165,8 +165,8 @@ fn autosaves_go_to_the_xdg_state_folder() {
 
 /// An autosave bundle and its sidecar, as `format::Autosaver` writes them.
 fn autosave(dir: &Path, key: &str) {
-    std::fs::create_dir_all(dir.join(format!("{key}.pcraft"))).unwrap();
-    std::fs::write(dir.join(format!("{key}.pcraft")).join("manifest.json"), key).unwrap();
+    std::fs::create_dir_all(dir.join(format!("{key}.free-photo"))).unwrap();
+    std::fs::write(dir.join(format!("{key}.free-photo")).join("manifest.json"), key).unwrap();
     std::fs::write(dir.join(format!("{key}.json")), key).unwrap();
 }
 
@@ -174,11 +174,11 @@ fn autosave(dir: &Path, key: &str) {
 fn autosaves_from_the_old_folder_move_to_the_new_one() {
     let root = temp("recovery-move");
     let legacy = root.join("roaming").join("Recovery");
-    let dir = root.join("local").join("Photocraft").join("Recovery");
+    let dir = root.join("local").join("Freehold Photo").join("Recovery");
     autosave(&legacy, "a");
     assert_eq!(adopt_legacy_recovery(&legacy, &dir), dir);
     assert!(!legacy.exists(), "the old folder is gone");
-    assert_eq!(std::fs::read_to_string(dir.join("a.pcraft").join("manifest.json")).unwrap(), "a");
+    assert_eq!(std::fs::read_to_string(dir.join("a.free-photo").join("manifest.json")).unwrap(), "a");
     assert!(dir.join("a.json").is_file());
     let _ = std::fs::remove_dir_all(&root);
 }
@@ -197,10 +197,10 @@ fn autosaves_merge_into_an_existing_folder_without_overwriting() {
     std::fs::write(dir.join("both.json"), "newer").unwrap();
     assert_eq!(adopt_legacy_recovery(&legacy, &dir), dir);
     assert!(dir.join(temp_file).is_file() && !legacy.join(temp_file).exists());
-    assert!(dir.join("old.pcraft").is_dir() && dir.join("old.json").is_file(), "a whole autosave moves");
+    assert!(dir.join("old.free-photo").is_dir() && dir.join("old.json").is_file(), "a whole autosave moves");
     assert_eq!(std::fs::read_to_string(dir.join("both.json")).unwrap(), "newer", "never overwritten");
-    assert!(!dir.join("both.pcraft").exists(), "a clashing autosave isn't split");
-    assert!(legacy.join("both.pcraft").is_dir() && legacy.join("both.json").is_file(), "it stays behind whole");
+    assert!(!dir.join("both.free-photo").exists(), "a clashing autosave isn't split");
+    assert!(legacy.join("both.free-photo").is_dir() && legacy.join("both.json").is_file(), "it stays behind whole");
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -236,15 +236,15 @@ fn a_move_across_volumes_copies_then_removes() {
     let root = temp("recovery-copy");
     let legacy = root.join("roaming").join("Recovery");
     autosave(&legacy, "a");
-    std::fs::create_dir_all(legacy.join("a.pcraft").join("tiles")).unwrap();
-    std::fs::write(legacy.join("a.pcraft").join("tiles").join("t0.zst"), b"tile").unwrap();
+    std::fs::create_dir_all(legacy.join("a.free-photo").join("tiles")).unwrap();
+    std::fs::write(legacy.join("a.free-photo").join("tiles").join("t0.zst"), b"tile").unwrap();
     let dir = root.join("local").join("Recovery");
     std::fs::create_dir_all(root.join("local")).unwrap();
     move_across(&legacy, &dir).unwrap();
     assert!(!legacy.exists(), "the original is removed after the copy");
     assert_eq!(side_leftovers(&root.join("roaming")), 0, "nothing is left held aside");
-    assert_eq!(std::fs::read_to_string(dir.join("a.pcraft").join("manifest.json")).unwrap(), "a");
-    assert_eq!(std::fs::read(dir.join("a.pcraft").join("tiles").join("t0.zst")).unwrap(), b"tile");
+    assert_eq!(std::fs::read_to_string(dir.join("a.free-photo").join("manifest.json")).unwrap(), "a");
+    assert_eq!(std::fs::read(dir.join("a.free-photo").join("tiles").join("t0.zst")).unwrap(), b"tile");
     assert_eq!(std::fs::read_to_string(dir.join("a.json")).unwrap(), "a");
     // One file on its own, as the per-autosave moves do.
     move_across(&dir.join("a.json"), &root.join("a.json")).unwrap();
@@ -259,7 +259,7 @@ fn a_failed_copy_puts_the_original_back_and_leaves_no_partial_copy() {
     let legacy = root.join("Recovery");
     autosave(&legacy, "a");
     // Deeper than any bundle: the copy gives up part way.
-    let mut deep = legacy.join("a.pcraft");
+    let mut deep = legacy.join("a.free-photo");
     for _ in 0..=MAX_COPY_DEPTH {
         deep = deep.join("d");
     }

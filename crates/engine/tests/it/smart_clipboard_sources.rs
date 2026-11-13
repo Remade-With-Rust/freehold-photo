@@ -140,7 +140,7 @@ fn clipboard_converts_parent_without_losing_contents_and_disk_reopen() {
             assert_eq!(photocraft_compose::flatten(&s.active().unwrap().doc).px[0], [1.0, 0.0, 0.0, 1.0]);
             s.set_active(1);
             let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("pasted.pcraft");
+            let path = dir.path().join("pasted.free-photo");
             s.execute("file.saveACopy", json!({"path": path})).unwrap();
             let mut reopened = Session::new();
             reopened.execute("file.openAs", json!({"path": path})).unwrap();
@@ -209,7 +209,7 @@ fn copy_excludes_unselected_linked_records_from_native_save() {
     if let Some(file) = &retained {
         assert_eq!(hash(&file.bytes), hash(&private_bytes));
     }
-    assert!(retained.is_none(), "copying one selected layer must not retain another unselected smart object's embedded file in saved destination .pcraft");
+    assert!(retained.is_none(), "copying one selected layer must not retain another unselected smart object's embedded file in saved destination .free-photo");
     let linked: Vec<_> = back.metadata.psd_global_blocks.iter().filter(|(_, k, _)| matches!(k, b"lnk2" | b"lnk3" | b"lnkD" | b"lnkE")).collect();
     assert_eq!(linked.len(), 1);
     assert_eq!(hash(&linked[0].2), hash(&selected_record), "unidentified tail bytes must not follow the selected record");
@@ -332,7 +332,7 @@ fn empty_source_ids_do_not_carry_unidentified_global_files() {
                 *b"lnk2",
                 Arc::new(photocraft_io::linked::encode_linked_file(&photocraft_io::linked::LinkedFile {
                     uuid: String::new(),
-                    file_name: "unidentified-private.pcraft".into(),
+                    file_name: "unidentified-private.free-photo".into(),
                     bytes: bytes.clone(),
                 })),
             ));
@@ -367,12 +367,12 @@ fn ambiguous_invalid_utf8_ids_do_not_replace_the_clipboard() {
         let SmartSource::Embedded { bytes, .. } = &sm.source else { panic!("embedded") };
         let mut first = photocraft_io::linked::encode_linked_file(&photocraft_io::linked::LinkedFile {
             uuid: "x".into(),
-            file_name: "selected.pcraft".into(),
+            file_name: "selected.free-photo".into(),
             bytes: bytes.to_vec(),
         });
         let mut second = photocraft_io::linked::encode_linked_file(&photocraft_io::linked::LinkedFile {
             uuid: "x".into(),
-            file_name: "unrelated.pcraft".into(),
+            file_name: "unrelated.free-photo".into(),
             bytes: private_bytes.clone(),
         });
         first[17] = 0xff;

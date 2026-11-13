@@ -68,8 +68,8 @@ fn read_growth_is_rejected_at_the_observed_length() {
 fn open_pcraft_loads_a_directory_below_the_read_root() {
     let (inside, _, workspace) = roots("pcraft-dir");
     let doc = photocraft_doc::Document::new("Native", photocraft_doc::Size::new(16, 12), photocraft_doc::ColorMode::Rgb, photocraft_doc::SampleType::U8);
-    photocraft_format::PcraftWriter::new().save_dir(&doc, &inside.join("native.pcraft"), &photocraft_format::SaveOptions::default()).unwrap();
-    let loaded = workspace.open_pcraft("native.pcraft").unwrap().expect("the directory form loads");
+    photocraft_format::PcraftWriter::new().save_dir(&doc, &inside.join("native.free-photo"), &photocraft_format::SaveOptions::default()).unwrap();
+    let loaded = workspace.open_pcraft("native.free-photo").unwrap().expect("the directory form loads");
     assert_eq!(loaded.name, doc.name);
     assert_eq!((loaded.size.width, loaded.size.height), (16, 12));
 }
@@ -78,29 +78,29 @@ fn open_pcraft_loads_a_directory_below_the_read_root() {
 fn open_pcraft_reports_zip_files_and_missing_paths_clearly() {
     let (inside, _, workspace) = roots("pcraft-errors");
     let doc = photocraft_doc::Document::new("Zipped", photocraft_doc::Size::new(4, 4), photocraft_doc::ColorMode::Rgb, photocraft_doc::SampleType::U8);
-    let zip = inside.join("zipped.pcraft");
+    let zip = inside.join("zipped.free-photo");
     photocraft_format::PcraftWriter::new().save_path(&doc, &zip, &photocraft_format::SaveOptions::default()).unwrap();
     assert!(zip.is_file());
-    assert!(workspace.open_pcraft("zipped.pcraft").unwrap().is_none(), "the zip form falls back to the bytes path");
-    let error = workspace.open_pcraft("missing.pcraft").unwrap_err().to_string();
+    assert!(workspace.open_pcraft("zipped.free-photo").unwrap().is_none(), "the zip form falls back to the bytes path");
+    let error = workspace.open_pcraft("missing.free-photo").unwrap_err().to_string();
     assert!(error.contains("failed"), "a missing path propagates its io error: {error}");
-    assert!(AuthorizedWorkspace::default().open_pcraft("x.pcraft").is_err(), "no read authority fails closed");
+    assert!(AuthorizedWorkspace::default().open_pcraft("x.free-photo").is_err(), "no read authority fails closed");
 }
 
 #[cfg(unix)]
 #[test]
 fn open_pcraft_rejects_non_regular_entries_and_escaping_symlinks() {
     let (inside, _, workspace) = roots("pcraft-nonregular");
-    let bundle = inside.join("native.pcraft");
+    let bundle = inside.join("native.free-photo");
     std::fs::create_dir_all(bundle.join("manifest.json")).unwrap();
-    let error = workspace.open_pcraft("native.pcraft").unwrap_err().to_string();
+    let error = workspace.open_pcraft("native.free-photo").unwrap_err().to_string();
     assert!(error.contains("not a regular file"), "a directory entry is refused, not streamed: {error}");
 
     let (inside2, _, workspace2) = roots("pcraft-symlink");
-    let bundle2 = inside2.join("native.pcraft");
+    let bundle2 = inside2.join("native.free-photo");
     std::fs::create_dir(&bundle2).unwrap();
     std::os::unix::fs::symlink("/dev/zero", bundle2.join("manifest.json")).unwrap();
-    assert!(workspace2.open_pcraft("native.pcraft").is_err(), "an escaping symlink entry is refused");
+    assert!(workspace2.open_pcraft("native.free-photo").is_err(), "an escaping symlink entry is refused");
 }
 
 fn temp_files(dir: &Path) -> Vec<String> {
@@ -1467,25 +1467,25 @@ fn directory_pcraft_uses_ordered_roots_without_falling_back_after_selection() {
     let (library, work, _) = roots("pcraft-ordered");
     let save = |root: &Path, name: &str| {
         let doc = photocraft_doc::Document::new(name, photocraft_doc::Size::new(4, 4), photocraft_doc::ColorMode::Rgb, photocraft_doc::SampleType::U8);
-        photocraft_format::PcraftWriter::new().save_dir(&doc, &root.join("native.pcraft"), &photocraft_format::SaveOptions::default()).unwrap();
+        photocraft_format::PcraftWriter::new().save_dir(&doc, &root.join("native.free-photo"), &photocraft_format::SaveOptions::default()).unwrap();
     };
     save(&work, "Later");
     let workspace = AuthorizedWorkspace::with_read_roots([library.as_path(), work.as_path()], Some(&work)).unwrap();
-    assert_eq!(workspace.open_pcraft("native.pcraft").unwrap().unwrap().name, "Later");
+    assert_eq!(workspace.open_pcraft("native.free-photo").unwrap().unwrap().name, "Later");
     save(&library, "First");
-    assert_eq!(workspace.open_pcraft("native.pcraft").unwrap().unwrap().name, "First");
-    assert_eq!(workspace.open_pcraft(&work.join("native.pcraft").to_string_lossy()).unwrap().unwrap().name, "Later");
-    std::fs::remove_dir_all(library.join("native.pcraft")).unwrap();
-    std::fs::write(library.join("native.pcraft"), b"zip placeholder").unwrap();
-    assert!(workspace.open_pcraft("native.pcraft").unwrap().is_none());
-    std::fs::remove_file(library.join("native.pcraft")).unwrap();
-    std::fs::create_dir(library.join("native.pcraft")).unwrap();
-    assert!(workspace.open_pcraft("native.pcraft").is_err());
-    for invalid in ["../native.pcraft", "a//native.pcraft", "a\\native.pcraft"] {
+    assert_eq!(workspace.open_pcraft("native.free-photo").unwrap().unwrap().name, "First");
+    assert_eq!(workspace.open_pcraft(&work.join("native.free-photo").to_string_lossy()).unwrap().unwrap().name, "Later");
+    std::fs::remove_dir_all(library.join("native.free-photo")).unwrap();
+    std::fs::write(library.join("native.free-photo"), b"zip placeholder").unwrap();
+    assert!(workspace.open_pcraft("native.free-photo").unwrap().is_none());
+    std::fs::remove_file(library.join("native.free-photo")).unwrap();
+    std::fs::create_dir(library.join("native.free-photo")).unwrap();
+    assert!(workspace.open_pcraft("native.free-photo").is_err());
+    for invalid in ["../native.free-photo", "a//native.free-photo", "a\\native.free-photo"] {
         assert!(workspace.open_pcraft(invalid).is_err());
     }
     let write_only = AuthorizedWorkspace::with_read_roots(std::iter::empty(), Some(&work)).unwrap();
-    assert!(write_only.open_pcraft("native.pcraft").is_err());
+    assert!(write_only.open_pcraft("native.free-photo").is_err());
 }
 
 #[test]

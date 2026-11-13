@@ -426,7 +426,7 @@ fn rdf_insertion(xmp: &str) -> Option<(usize, Option<&str>)> {
 }
 
 /// The XMP namespace of the spot-plate description.
-pub const SPOT_PLATES_NS: &str = "http://ns.getartcraft.com/photocraft/spot-plates/1.0/";
+pub const SPOT_PLATES_NS: &str = "http://ns.mata.network/freehold-photo/spot-plates/1.0/";
 
 /// The XMP packet of a spot-plate PDF: the document's own packet (`doc_xmp`, if any) with one
 /// `rdf:Description` added under [`SPOT_PLATES_NS`] that lists the plates in painting order, so a
@@ -435,7 +435,7 @@ pub const SPOT_PLATES_NS: &str = "http://ns.getartcraft.com/photocraft/spot-plat
 ///
 /// ```xml
 /// <rdf:Description rdf:about="" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
-///                  xmlns:pcsp="http://ns.getartcraft.com/photocraft/spot-plates/1.0/">
+///                  xmlns:pcsp="http://ns.mata.network/freehold-photo/spot-plates/1.0/">
 ///  <pcsp:plates>
 ///   <rdf:Seq>
 ///    <rdf:li rdf:parseType="Resource">

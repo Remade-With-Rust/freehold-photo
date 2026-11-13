@@ -62,7 +62,7 @@ fn pathless_psd_and_psb_saves_clear_dirty() {
 #[test]
 fn a_flat_export_is_a_copy_and_leaves_the_document_dirty() {
     let dir = tmp("copy");
-    let native = dir.join("doc.pcraft");
+    let native = dir.join("doc.free-photo");
     let png = dir.join("copy.png");
     let mut headless = Headless::trusted_local();
     headless.handle("doc.new", json!({"width": 8, "height": 8, "background": "white"})).unwrap();

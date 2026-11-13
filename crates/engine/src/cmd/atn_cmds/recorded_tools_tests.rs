@@ -111,7 +111,7 @@ fn droplet(file: &str, output: &str, extra: &[(&str, D)]) -> Descriptor {
 fn create_droplet_step_loads_plays_and_saves_back() {
     let dir = std::env::temp_dir().join(format!("pc-10710-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("Sharpen.pcdroplet").to_string_lossy().into_owned();
+    let file = dir.join("Sharpen.free-photo-droplet").to_string_lossy().into_owned();
     let out = dir.join("out").to_string_lossy().into_owned();
     let recorded = droplet(&file, &out, &[("OvrO", D::Boolean(true))]);
     let mut s = Session::new();
@@ -145,7 +145,7 @@ fn create_droplet_step_loads_plays_and_saves_back() {
 #[test]
 fn create_droplet_steps_the_droplet_cannot_play_are_kept() {
     let kept = |d: Descriptor| matches!(steps_droplet::droplet_from(&d), Mapped::Unsupported { harmless: false });
-    let base = || droplet("/d/S.pcdroplet", "/d/out", &[]);
+    let base = || droplet("/d/S.free-photo-droplet", "/d/out", &[]);
     let replaced = |key: &str, v: D| {
         let mut d = base();
         d.items.retain(|(k, _)| !k.is(key));
@@ -166,7 +166,7 @@ fn create_droplet_steps_the_droplet_cannot_play_are_kept() {
 /// Settings the event has no key for refuse the step on save rather than replay differently.
 #[test]
 fn create_droplet_steps_that_cannot_be_written_are_refused() {
-    let p = json!({"path": "/d/S.pcdroplet", "action": "Sharpen", "output": "/d/out"});
+    let p = json!({"path": "/d/S.free-photo-droplet", "action": "Sharpen", "output": "/d/out"});
     assert!(export_item("file.automate.createDroplet", &p, "S").is_some());
     for extra in [json!({"format": "png"}), json!({"quality": 8}), json!({"steps": [["filter.sharpen.sharpen", {}]]}), json!({"name": "Other"})] {
         let mut q = p.clone();
@@ -184,7 +184,7 @@ fn create_droplet_steps_that_cannot_be_written_are_refused() {
 #[test]
 fn create_droplet_steps_follow_a_renamed_loaded_action() {
     let with_ref = |items: Vec<ReferenceItem>| {
-        let mut d = droplet("/d/S.pcdroplet", "/d/out", &[]);
+        let mut d = droplet("/d/S.free-photo-droplet", "/d/out", &[]);
         d.items.retain(|(k, _)| !k.is("Usng"));
         d.with("Usng", D::Reference(items))
     };

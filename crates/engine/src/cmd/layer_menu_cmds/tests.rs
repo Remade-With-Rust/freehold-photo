@@ -634,7 +634,7 @@ fn reveal_in_finder_dry_run_and_enabled() {
 fn reveal_follows_linked_paths_like_the_link_and_passes_paths_as_paths() {
     let mut s = session(8, "rgb");
     let folder = std::env::temp_dir().join("pics");
-    s.active_mut().unwrap().path = Some(folder.join("doc.pcraft").to_string_lossy().into_owned());
+    s.active_mut().unwrap().path = Some(folder.join("doc.free-photo").to_string_lossy().into_owned());
     let mut link = |path: &str| {
         s.edit("linked", |doc, active| {
             let so = photocraft_doc::SmartObject::new(SmartSource::Linked { path: path.into() }, photocraft_geom::Affine::IDENTITY, None);

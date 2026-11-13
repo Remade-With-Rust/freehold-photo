@@ -26,7 +26,7 @@ fn png_text_survives_native_and_png_saves_at_both_depths() {
         let opened = import("synthetic.png", &png).unwrap();
         assert!(opened.warnings.is_empty(), "{:?}", opened.warnings);
         let native = export(&opened.document, "pcraft", &ExportOptions::default()).unwrap();
-        let reopened = import("synthetic.pcraft", &native.bytes).unwrap();
+        let reopened = import("synthetic.free-photo", &native.bytes).unwrap();
         let saved = export(&reopened.document, "png", &ExportOptions::default()).unwrap();
         assert!(saved.warnings.is_empty(), "{:?}", saved.warnings);
         let back = decode(&saved.bytes).unwrap();

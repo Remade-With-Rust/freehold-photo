@@ -21,7 +21,7 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 
 pub(crate) fn is_input(p: &Path) -> bool {
     let known = |e: &str| {
-        matches!(e, "pcraft" | "psd" | "psb" | "pdn" | "ora" | "kra" | "krz" | "af" | "afdesign" | "afphoto" | "afpub")
+        matches!(e, "free-photo" | "pcraft" | "psd" | "psb" | "pdn" | "ora" | "kra" | "krz" | "af" | "afdesign" | "afphoto" | "afpub")
             || photocraft_codecs::from_extension(e).is_some_and(|f| photocraft_codecs::caps(f).read)
     };
     p.is_file() && p.extension().is_some_and(|e| known(&e.to_string_lossy().to_ascii_lowercase()))
@@ -60,7 +60,7 @@ pub(crate) fn batch(a: &BatchArgs, out: &mut dyn Write, err: &mut dyn Write) -> 
         return Err(CliError::OutIsIn(out_dir.to_path_buf()));
     }
     let inputs: Vec<photocraft_engine::file_cmds::BatchInput> = if a.recursive {
-        photocraft_engine::file_cmds::list_images_tree(&in_dir.to_string_lossy(), &out_dir.to_string_lossy(), "photocraft-cli batch")?
+        photocraft_engine::file_cmds::list_images_tree(&in_dir.to_string_lossy(), &out_dir.to_string_lossy(), "freehold-photo-cli batch")?
             .into_iter()
             .filter(|input| is_input(Path::new(&input.path)))
             .collect()
@@ -80,7 +80,8 @@ pub(crate) fn batch(a: &BatchArgs, out: &mut dyn Write, err: &mut dyn Write) -> 
     };
     let (mut ok, mut failed) = (0, 0);
     // `--format .jpg` names outputs `<stem>.jpg`, as `--format jpg` does (#490).
-    let format = a.export.format.as_deref().map(|f| f.strip_prefix('.').unwrap_or(f));
+    // PhotoCraft's format id `pcraft` writes Freehold's bundle, named `.free-photo` (Freehold).
+    let format = a.export.format.as_deref().map(|f| f.strip_prefix('.').unwrap_or(f)).map(|f| if f.eq_ignore_ascii_case("pcraft") { "free-photo" } else { f });
     let named = photocraft_engine::file_cmds::plan_batch_names(
         &inputs,
         &out_dir.to_string_lossy(),
@@ -218,7 +219,7 @@ mod batch_action_set_tests {
     /// failure inside the called action fails the file, and a self-call stops instead of looping.
     #[test]
     fn batch_plays_an_action_that_calls_another_action_of_its_set() {
-        let dir = std::env::temp_dir().join(format!("photocraft-cli-action-set-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freehold-photo-cli-action-set-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = |name: &str| dir.join(name).to_string_lossy().to_string();
         std::fs::create_dir_all(dir.join("in")).unwrap();
@@ -257,7 +258,7 @@ mod batch_action_set_tests {
     /// action, and unchecked steps stay unchecked once they are gone (#6860).
     #[test]
     fn batch_skips_save_and_view_steps_inside_an_action_set() {
-        let dir = std::env::temp_dir().join(format!("photocraft-cli-action-set-save-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("freehold-photo-cli-action-set-save-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = |name: &str| dir.join(name).to_string_lossy().to_string();
         std::fs::create_dir_all(dir.join("in")).unwrap();
@@ -325,7 +326,7 @@ mod tests {
         let bad_file = tmp.join("01_bad.png");
         std::fs::write(&bad_file, b"not a valid png or document file").unwrap();
 
-        let good_file = tmp.join("02_good.pcraft");
+        let good_file = tmp.join("02_good.free-photo");
         let mut good_doc = Document::with_background("test", Size::new(32, 32), ColorMode::Rgb, SampleType::U8, Color::WHITE);
         let extra_layer = good_doc.layers[0].clone();
         good_doc.layers.push(extra_layer);
