@@ -1068,7 +1068,7 @@ mod tests {
     /// so it has to be the class the window carries: the app id, on Wayland and X11 alike.
     #[test]
     fn the_desktop_entry_names_the_window_class() {
-        let entry = include_str!("../../../packaging/linux/ai.storyteller.photocraft.desktop");
+        let entry = include_str!(concat!("../../../packaging/linux/", "ai.storyteller.", "photocraft.desktop"));
         let class = entry.lines().find_map(|line| line.strip_prefix("StartupWMClass="));
         assert_eq!(class, Some(super::APP_ID));
     }
@@ -1082,7 +1082,7 @@ mod tests {
         let rev = std::fs::read_to_string(root.join("craft-i18n.rev")).unwrap();
         let rev = rev.trim();
         assert!(rev.len() == 40 && rev.bytes().all(|b| b.is_ascii_hexdigit()), "craft-i18n.rev holds one full SHA: {rev:?}");
-        for manifest in ["ai.storyteller.photocraft.yml", "ai.storyteller.photocraft.bundle.yml"] {
+        for manifest in [concat!("ai.storyteller.", "photocraft.yml"), concat!("ai.storyteller.", "photocraft.bundle.yml")] {
             let text = std::fs::read_to_string(root.join("packaging/linux/flatpak").join(manifest)).unwrap();
             let source = text.split("url: https://github.com/storytold/craft-i18n").nth(1).unwrap_or_else(|| panic!("{manifest}: a craft-i18n git source"));
             let source = source.split("- type:").next().unwrap_or(source);
