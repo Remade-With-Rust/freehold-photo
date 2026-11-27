@@ -298,6 +298,8 @@ const MAX_PIXELS_PER_BYTE: u64 = 2048;
 /// file to `zune-jpeg` as before: any file rusty_jpeg refuses (it fails fast on damaged entropy-coded
 /// data, which zune-jpeg conceals), a colour space it isn't asked to read, or a result that isn't the
 /// expected size. Pixels differ from zune-jpeg's by a few levels at most (IDCT and upsampling rounding).
+/// rusty_jpeg 0.4.9+ recovers damaged streams by default; it runs strict here, so a damaged file is
+/// still refused and goes to zune-jpeg as before.
 fn rusty_jpeg_pixels(bytes: &[u8], input: ColorSpace, w: u32, h: u32, layout: ChannelLayout, limits: &Limits) -> Option<Vec<u8>> {
     use rusty_jpeg::decode::{ColorTransform, Decoder, PixelFormat};
     let (transform, want) = match input {
@@ -309,6 +311,7 @@ fn rusty_jpeg_pixels(bytes: &[u8], input: ColorSpace, w: u32, h: u32, layout: Ch
         _ => return None,
     };
     let mut dec = Decoder::new(bytes);
+    dec.set_strict(true);
     dec.set_max_decoding_buffer_size(limits.alloc_usize());
     dec.set_color_transform(transform);
     let px = dec.decode().ok()?;

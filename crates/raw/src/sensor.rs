@@ -532,6 +532,8 @@ fn rusty_jpeg_tile(src: &[u8], input: Option<zune_core::colorspace::ColorSpace>,
         _ => return None,
     };
     let mut dec = Decoder::new(src);
+    // rusty_jpeg 0.4.9+ recovers damaged data by default; strict keeps such a tile on zune-jpeg.
+    dec.set_strict(true);
     dec.set_max_decoding_buffer_size(need);
     dec.set_color_transform(transform);
     let px = dec.decode().ok()?;
