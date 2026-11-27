@@ -5482,6 +5482,7 @@ dependencies = [
  "rff-core",
  "rff-format",
  "rff-format-heif",
+ "rusty_exr",
  "rusty_gif",
  "rusty_jpeg",
  "rusty_png",
@@ -7032,6 +7033,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "459afe4dbfb04c034dce206b5db104b39b5dd174eb2233f769fa280a8cd70d6b"
 dependencies = [
  "rusty_alloc",
+]
+
+[[package]]
+name = "rusty_exr"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0d5cda3da71f9b5612e8ba2e8fda32c27e7fc46ebafeeea6fdd07c513db9fa0"
+dependencies = [
+ "flate2",
+ "miniz_oxide 0.8.9",
 ]
 
 [[package]]

@@ -269,8 +269,8 @@ pub(crate) fn decode(bytes: &[u8], layer_name: &str, limits: &Limits) -> Result<
     // Stream name -> its slot, built once: a linear search per decoded channel is quadratic in
     // the file's stream count.
     let slots: std::collections::HashMap<&str, usize> = layer.channels.iter().enumerate().rev().map(|(i, s)| (s.as_str(), i)).collect();
-    for c in &ex_layer.channel_data.list {
-        let Some(stream) = split_stream(&c.name.to_string()) else { continue };
+    for c in &ex_layer.channels {
+        let Some(stream) = split_stream(&c.name) else { continue };
         let Some(&slot) = slots.get(stream.stream.as_str()) else { continue };
         let values: Vec<f32> = c.sample_data.values_as_f32().collect();
         if values.len() != npx {

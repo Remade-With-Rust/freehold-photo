@@ -1,4 +1,5 @@
-//! OpenEXR via the pure-Rust `exr` crate: F16/F32, Y/YA/RGB/RGBA channels,
+//! OpenEXR: pixels through rusty_exr (Remade With Rust; house swap), headers, deep parts and the
+//! block streamer through the pure-Rust `exr` crate: F16/F32, Y/YA/RGB/RGBA channels,
 //! lossless compression. Multi-part files (a Maya/Arnold render writes one part
 //! per AOV) open the part that looks most like a colour image, with a warning
 //! naming how many parts exist; [`info`] lists every part and [`decode_part`]
@@ -7,9 +8,9 @@
 use std::io::Cursor;
 
 use exr::meta::MetaData;
-use exr::prelude::{
-    AnyChannel, AnyChannels, Blocks, Compression, Encoding, FlatSamples, Layer, LayerAttributes, LineOrder, ReadChannels, ReadLayers, WritableImage, read,
-};
+use exr::prelude::{Compression, FlatSamples, ReadChannels, ReadLayers, read};
+#[cfg(test)]
+use exr::prelude::{AnyChannel, AnyChannels, Blocks, Encoding, Layer, LayerAttributes, LineOrder, WritableImage};
 use half::f16;
 
 use crate::Format;
@@ -189,21 +190,121 @@ impl<'s, C: ReadChannels<'s>> ReadChannels<'s> for OnlyPart<C> {
     }
 }
 
-/// Decode one part's flat layer via the `exr` crate (it handles every flat compression).
-/// Other parts are not decompressed, so an AOV file costs one part per request, not the file.
-pub(super) fn read_layer(bytes: &[u8], index: usize) -> Result<Layer<AnyChannels<FlatSamples>>, CodecError> {
-    check_previews(bytes)?;
-    let only = OnlyPart { inner: read().no_deep_data().largest_resolution_level().all_channels(), index, seen: std::cell::Cell::new(0) };
-    only.first_valid_layer().all_attributes().from_buffered(Cursor::new(bytes)).map(|image| image.layer_data).map_err(map_exr)
+/// One flat channel's samples (half floats as `half::f16`, as the `exr` crate gave them).
+pub(super) enum PartSamples {
+    F16(Vec<f16>),
+    F32(Vec<f32>),
+    U32(Vec<u32>),
 }
 
-fn layer_to_image(layer: &Layer<AnyChannels<FlatSamples>>) -> Result<Image, CodecError> {
-    let (w, h) = (layer.size.0, layer.size.1);
-    let channels = &layer.channel_data.list;
+impl PartSamples {
+    pub(super) fn len(&self) -> usize {
+        match self {
+            PartSamples::F16(v) => v.len(),
+            PartSamples::F32(v) => v.len(),
+            PartSamples::U32(v) => v.len(),
+        }
+    }
+
+    /// Every sample as `f32` (a `u32` converts numerically, as `exr`'s `values_as_f32` did).
+    pub(super) fn values_as_f32(&self) -> Box<dyn Iterator<Item = f32> + '_> {
+        match self {
+            PartSamples::F16(v) => Box::new(v.iter().map(|s| s.to_f32())),
+            PartSamples::F32(v) => Box::new(v.iter().copied()),
+            PartSamples::U32(v) => Box::new(v.iter().map(|&s| s as f32)),
+        }
+    }
+}
+
+/// One flat channel: its full name as the file stores it (`diffuse.R`) and its samples.
+pub(super) struct PartChannel {
+    pub name: String,
+    pub sample_data: PartSamples,
+}
+
+/// One flat part's data window size and channels, in channel-list (sorted) order.
+pub(super) struct FlatPart {
+    pub width: usize,
+    pub height: usize,
+    pub channels: Vec<PartChannel>,
+}
+
+/// Decode one part's flat channels. House swap: rusty_exr decodes the part (every flat
+/// compression, the largest resolution level); a part it refuses goes to the `exr` crate, the
+/// reader before the swap, so a file that opened still opens. Other parts are not decompressed,
+/// so an AOV file costs one part per request, not the file.
+pub(super) fn read_layer(bytes: &[u8], index: usize) -> Result<FlatPart, CodecError> {
+    check_previews(bytes)?;
+    match read_part_rusty(bytes, index) {
+        Ok(part) => Ok(part),
+        Err(RustyMiss::Limit(e)) => Err(e),
+        Err(RustyMiss::Other) => read_part_exr(bytes, index),
+    }
+}
+
+/// Why rusty_exr didn't give the part: a limit (final, as the `exr` reader's limits were) or
+/// anything else (the `exr` crate's turn).
+pub(super) enum RustyMiss {
+    Limit(CodecError),
+    Other,
+}
+
+/// The part through rusty_exr, within the default limits (the caller has already held the
+/// header's sizes to its own limits in [`read_meta`]).
+pub(super) fn read_part_rusty(bytes: &[u8], index: usize) -> Result<FlatPart, RustyMiss> {
+    let l = Limits::default();
+    let limits = rusty_exr::Limits { max_pixels: l.max_pixels, max_image_bytes: l.max_alloc, ..rusty_exr::Limits::default() };
+    let miss = |e: rusty_exr::Error| match e {
+        rusty_exr::Error::LimitExceeded(m) => RustyMiss::Limit(CodecError::LimitExceeded(m)),
+        _ => RustyMiss::Other,
+    };
+    let decoder = rusty_exr::Decoder::with_limits(bytes, limits).map_err(miss)?;
+    let threads = if cfg!(target_arch = "wasm32") { rusty_exr::Threads::Single } else { rusty_exr::Threads::Auto };
+    let image = decoder.threads(threads).decode_part(index).map_err(miss)?;
+    let (width, height) = (image.width(), image.height());
+    let channels = image
+        .channels
+        .into_iter()
+        .map(|c| {
+            let name = c.desc.name;
+            let sample_data = match c.samples {
+                rusty_exr::Samples::F16(v) => PartSamples::F16(v.into_iter().map(f16::from_bits).collect()),
+                rusty_exr::Samples::F32(v) => PartSamples::F32(v),
+                rusty_exr::Samples::U32(v) => PartSamples::U32(v),
+            };
+            PartChannel { name, sample_data }
+        })
+        .collect();
+    Ok(FlatPart { width, height, channels })
+}
+
+/// The part through the `exr` crate, as before the house swap.
+fn read_part_exr(bytes: &[u8], index: usize) -> Result<FlatPart, CodecError> {
+    let only = OnlyPart { inner: read().no_deep_data().largest_resolution_level().all_channels(), index, seen: std::cell::Cell::new(0) };
+    let layer = only.first_valid_layer().all_attributes().from_buffered(Cursor::new(bytes)).map(|image| image.layer_data).map_err(map_exr)?;
+    let channels = layer
+        .channel_data
+        .list
+        .into_iter()
+        .map(|c| PartChannel {
+            name: c.name.to_string(),
+            sample_data: match c.sample_data {
+                FlatSamples::F16(v) => PartSamples::F16(v),
+                FlatSamples::F32(v) => PartSamples::F32(v),
+                FlatSamples::U32(v) => PartSamples::U32(v),
+            },
+        })
+        .collect();
+    Ok(FlatPart { width: layer.size.0, height: layer.size.1, channels })
+}
+
+fn layer_to_image(layer: &FlatPart) -> Result<Image, CodecError> {
+    let (w, h) = (layer.width, layer.height);
+    let channels = &layer.channels;
     let names: Vec<_> = channels.iter().map(|c| c.name.to_string()).collect();
     let (layout, selected) = exr_color_channels(names.iter().map(String::as_str)).ok_or_else(|| CodecError::unsupported(F, "no R/G/B or Y channels"))?;
     let color: Vec<_> = selected.iter().map(|i| channels.get(*i).ok_or_else(|| err("selected channel is missing"))).collect::<Result<_, _>>()?;
-    let all_f16 = color.iter().all(|c| matches!(c.sample_data, FlatSamples::F16(_)));
+    let all_f16 = color.iter().all(|c| matches!(c.sample_data, PartSamples::F16(_)));
     let sample = if all_f16 { SampleType::F16 } else { SampleType::F32 };
     let npx = w * h;
     if color.iter().any(|c| c.sample_data.len() != npx) {
@@ -214,7 +315,7 @@ fn layer_to_image(layer: &Layer<AnyChannels<FlatSamples>>) -> Result<Image, Code
     let img = if all_f16 {
         let mut out = vec![f16::ZERO; npx * nc];
         for (ci, c) in color.iter().enumerate() {
-            if let FlatSamples::F16(v) = &c.sample_data {
+            if let PartSamples::F16(v) = &c.sample_data {
                 for (i, s) in v.iter().enumerate() {
                     out[i * nc + ci] = *s;
                 }
@@ -293,15 +394,15 @@ pub(crate) fn decode_channels(bytes: &[u8], index: usize, names: &[&str], limits
         return Err(err(format!("part index {index} is out of range ({} parts)", meta.headers.len())));
     }
     let layer = read_layer(bytes, index)?;
-    let (w, h) = (layer.size.0, layer.size.1);
-    let channels = &layer.channel_data.list;
+    let (w, h) = (layer.width, layer.height);
+    let channels = &layer.channels;
     let npx = w * h;
     // More names than channels can only repeat one: refuse before the per-name lookups multiply.
     if names.len() > channels.len() {
         return Err(err("more channel names than the part has channels"));
     }
     let have: Vec<String> = channels.iter().map(|c| c.name.to_string()).collect();
-    let mut picked: Vec<&AnyChannel<FlatSamples>> = Vec::with_capacity(names.len());
+    let mut picked: Vec<&PartChannel> = Vec::with_capacity(names.len());
     for name in names {
         let c = have.iter().position(|n| n == name).map(|i| &channels[i]).ok_or_else(|| err(format!("the part has no channel {name}")))?;
         if c.sample_data.len() != npx {
@@ -309,7 +410,7 @@ pub(crate) fn decode_channels(bytes: &[u8], index: usize, names: &[&str], limits
         }
         picked.push(c);
     }
-    let base = |c: &AnyChannel<FlatSamples>| -> String { base_channel_name(&c.name.to_string()).to_string() };
+    let base = |c: &PartChannel| -> String { base_channel_name(&c.name).to_string() };
     let has = |n: &str| picked.iter().any(|c| base(c) == n);
     let (layout, order): (ChannelLayout, Vec<Option<usize>>) = if has("R") && has("G") && has("B") {
         let at = |n: &str| picked.iter().position(|c| base(c) == n);
@@ -328,7 +429,7 @@ pub(crate) fn decode_channels(bytes: &[u8], index: usize, names: &[&str], limits
     } else {
         return Err(CodecError::unsupported(F, "the named channels are no R/G/B or Y set"));
     };
-    let all_f16 = picked.iter().all(|c| matches!(c.sample_data, FlatSamples::F16(_)));
+    let all_f16 = picked.iter().all(|c| matches!(c.sample_data, PartSamples::F16(_)));
     let nc = layout.channels();
     let (w32, h32) = (w as u32, h as u32);
     // The None slots sit past the layout's own channels (the absent A of an RGB pick) and
@@ -337,7 +438,7 @@ pub(crate) fn decode_channels(bytes: &[u8], index: usize, names: &[&str], limits
         let mut out = vec![f16::ZERO; npx * nc];
         for (ci, pick) in order.iter().enumerate() {
             let Some(idx) = pick else { continue };
-            let Some(FlatSamples::F16(v)) = picked.get(*idx).map(|c| &c.sample_data) else { continue };
+            let Some(PartSamples::F16(v)) = picked.get(*idx).map(|c| &c.sample_data) else { continue };
             for (i, s) in v.iter().enumerate() {
                 out[i * nc + ci] = *s;
             }
@@ -368,39 +469,38 @@ pub(crate) fn encode(src: &Image, plan: Plan, opts: &EncodeOptions) -> Result<Ve
         ChannelLayout::Rgba => &["R", "G", "B", "A"],
         l => return Err(CodecError::encode(F, format!("unsupported layout {l:?}"))),
     };
+    // House swap: rusty_exr writes the file, byte for byte what the `exr` crate wrote for the same
+    // channels and compression (scanlines, increasing order, no extra attributes).
     let nc = names.len();
-    let mut list: Vec<AnyChannel<FlatSamples>> = Vec::with_capacity(nc);
+    let (w32, h32) = (u32::try_from(w).map_err(|e| CodecError::encode(F, e))?, u32::try_from(h).map_err(|e| CodecError::encode(F, e))?);
+    let mut out = rusty_exr::Image::new(w32, h32);
     match img.sample_type() {
         SampleType::F16 => {
             let s = img.to_f16_samples().unwrap_or_default();
             for (ci, n) in names.iter().enumerate() {
-                let v: Vec<f16> = s.iter().skip(ci).step_by(nc).copied().collect();
-                list.push(AnyChannel::new(*n, FlatSamples::F16(v)));
+                let v: Vec<u16> = s.iter().skip(ci).step_by(nc).map(|v| v.to_bits()).collect();
+                out = out.with_channel(*n, rusty_exr::Samples::F16(v));
             }
         }
         SampleType::F32 => {
             let s = img.to_f32_samples().unwrap_or_default();
             for (ci, n) in names.iter().enumerate() {
                 let v: Vec<f32> = s.iter().skip(ci).step_by(nc).copied().collect();
-                list.push(AnyChannel::new(*n, FlatSamples::F32(v)));
+                out = out.with_channel(*n, rusty_exr::Samples::F32(v));
             }
         }
         s => return Err(CodecError::encode(F, format!("unsupported sample {s:?}"))),
     }
     let compression = match opts.exr_compression {
-        ExrCompression::None => Compression::Uncompressed,
-        ExrCompression::Rle => Compression::RLE,
-        ExrCompression::Zip1 => Compression::ZIP1,
-        ExrCompression::Zip16 => Compression::ZIP16,
-        ExrCompression::Piz => Compression::PIZ,
+        ExrCompression::None => rusty_exr::Compression::None,
+        ExrCompression::Rle => rusty_exr::Compression::Rle,
+        ExrCompression::Zip1 => rusty_exr::Compression::Zips,
+        ExrCompression::Zip16 => rusty_exr::Compression::Zip,
+        ExrCompression::Piz => rusty_exr::Compression::Piz,
     };
-    let encoding = Encoding { compression, blocks: Blocks::ScanLines, line_order: LineOrder::Increasing };
-    let channels = AnyChannels::sort(list.into_iter().collect());
-    let layer = Layer::new((w, h), LayerAttributes::default(), encoding, channels);
-    let image = exr::image::Image::from_layer(layer);
-    let mut cursor = Cursor::new(Vec::new());
-    image.write().to_buffered(&mut cursor).map_err(|e| CodecError::encode(F, e))?;
-    Ok(cursor.into_inner())
+    let threads = if cfg!(target_arch = "wasm32") { rusty_exr::Threads::Single } else { rusty_exr::Threads::Auto };
+    let options = rusty_exr::EncodeOptions { compression, threads, ..rusty_exr::EncodeOptions::default() };
+    rusty_exr::encode(&out, &options).map_err(|e| CodecError::encode(F, e))
 }
 
 #[cfg(test)]
@@ -430,6 +530,8 @@ mod preview_tests {
     fn a_preview_declaring_more_pixels_than_it_holds_is_refused_before_the_crate_reads_it() {
         let good = with_preview();
         check_previews(&good).unwrap();
+        // The house decoder reads the part itself (no fallback to the `exr` crate).
+        assert!(read_part_rusty(&good, 0).is_ok());
         assert_eq!(decode(&good, &Limits::default()).unwrap().dimensions(), (2, 2));
         // Patch the preview to 1024x1024 (4 MiB) while its value still holds 8 bytes.
         let tag = b"preview\0preview\0";
