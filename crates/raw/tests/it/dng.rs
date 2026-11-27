@@ -1074,6 +1074,28 @@ fn lossy_jpeg_truncated_tile_errors() {
     assert!(matches!(decode(cut, &Limits::default()), Err(RawError::Malformed(_))), "a cut JPEG tile must not decode");
 }
 
+/// A lossy JPEG tile with corrupt scan data (an invalid Huffman code) inside a complete file still
+/// decodes, as zune-jpeg's error-tolerant mode concealed it before the house swap; rusty_jpeg
+/// recovers it the way libjpeg-turbo does. Only the damaged area may be off.
+#[test]
+fn lossy_jpeg_tile_with_corrupt_data_still_decodes() {
+    let (w, h) = (64, 64);
+    let data: Vec<u16> = (0..w * h).map(|i| ((i % w) * 2 + (i / w)) as u16).collect();
+    let mut bytes = lossy_spec(w, h, data.clone(), DngStorage::LossyJpegTiles { width: 64, height: 64 }).build();
+    let soi = bytes.windows(2).position(|m| m == [0xFF, 0xD8]).expect("jpeg SOI");
+    let sos = soi + bytes[soi..].windows(2).position(|m| m == [0xFF, 0xDA]).expect("SOS");
+    let start = sos + 2 + usize::from(u16::from_be_bytes([bytes[sos + 2], bytes[sos + 3]]));
+    let eoi = start + bytes[start..].windows(2).position(|m| m == [0xFF, 0xD9]).expect("EOI");
+    let mid = start + (eoi - start) / 2;
+    // 24 one-bits (stuffed FF bytes): no Huffman code is all ones.
+    bytes[mid..mid + 6].copy_from_slice(&[0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00]);
+    let s = sensor(&bytes);
+    assert_eq!((s.width, s.height, s.samples), (w, h, 1));
+    assert!(s.data.iter().all(|&v| v <= 255));
+    // The first rows come before the damage.
+    assert!(worst_diff(&s.data[..w * 8], &data[..w * 8]) <= 4);
+}
+
 /// A tile JPEG whose header disagrees with the tile size fails the header check, before any
 /// pixel decode (a hostile SOF must not be able to size the decoder's buffers first).
 #[test]

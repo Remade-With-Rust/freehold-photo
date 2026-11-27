@@ -33,7 +33,8 @@ exr = { version = "1.73", default-features = false }
 half = "2"
 serde_json.workspace = true
 flate2.workspace = true
-# The fallback for damaged JPEGs rusty_jpeg refuses (concealed as before), and for files cut short.
+# The fallback for 8-bit JPEGs rusty_jpeg refuses (damage in a header zune-jpeg reads past), and
+# the JPEG XL encoder's options (jxl.rs).
 zune-jpeg = "0.5"
 zune-core = "0.5"
 # Pure-Rust modular JPEG XL lossless encoder.

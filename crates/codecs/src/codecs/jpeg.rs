@@ -1,10 +1,9 @@
-//! JPEG (house swap: complete 8-bit files decode and every file encodes with `rusty_jpeg`, Remade With
-//! Rust; files cut short or refused by it fall back to `zune-jpeg`, as below; arithmetic-coded and
-//! 12-bit files decode with `rusty_jpeg` too, in place of craft-jpeg):
-//! decode via `zune-jpeg` (gray, YCbCr, CMYK, YCCK), encode via
-//! `jpeg-encoder` (gray, RGB, CMYK). Metadata (APP0 JFIF density, APP1
-//! EXIF/XMP, APP2 multi-segment ICC, APP13 Photoshop resources, APP14 Adobe) is
-//! parsed by our own marker scanner so behaviour does not depend on decoder internals.
+//! JPEG (house swap: every file decodes and encodes with `rusty_jpeg`, Remade With Rust, in place of
+//! zune-jpeg, craft-jpeg and jpeg-encoder): decode of gray, YCbCr, RGB, CMYK and YCCK at 8 bits,
+//! arithmetic-coded and 12-bit files, and damaged or cut-short files (recovered as libjpeg-turbo
+//! recovers them, as zune-jpeg's concealment opened them before); encode of gray, RGB and CMYK.
+//! Metadata (APP0 JFIF density, APP1 EXIF/XMP, APP2 multi-segment ICC, APP13 Photoshop resources,
+//! APP14 Adobe) is parsed by our own marker scanner so behaviour does not depend on decoder internals.
 //!
 //! **Resolution** (#1691) can be recorded four times; like Photoshop the first usable one of
 //! these wins: the APP13 Photoshop ResolutionInfo, the XMP `tiff:` resolution, the EXIF IFD0
@@ -13,10 +12,6 @@
 //! 72 into JFIF, so JFIF can't outrank EXIF (see [`crate::resolution`]). On export RGB and gray
 //! images carry density in JFIF; CMYK omits JFIF APP0, which is invalid for four components, and
 //! carries an available density in EXIF instead.
-
-use zune_core::bytestream::ZCursor;
-use zune_core::colorspace::ColorSpace;
-use zune_core::options::DecoderOptions;
 
 use crate::Format;
 use crate::error::CodecError;
@@ -200,9 +195,10 @@ fn err(e: impl std::fmt::Display) -> CodecError {
 
 const EXTENDED_XMP_HEADER: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
 
-/// The file without its Extended XMP APP1 segments (`None` when it has none), for `zune-jpeg`.
+/// The file without its Extended XMP APP1 segments (`None` when it has none), for the decoder.
 ///
-/// zune-jpeg keeps every Extended XMP fragment until a GUID's set is complete and re-sorts and
+/// Kept from before the house swap, when the decoder was zune-jpeg: zune-jpeg keeps every Extended
+/// XMP fragment until a GUID's set is complete and re-sorts and
 /// re-checks all pending fragments after every marker it parses, so many small, consistent but
 /// incomplete fragments (or a few followed by many other markers) cost quadratic time before a
 /// pixel is decoded. Nothing here reads its reassembled Extended XMP ([`scan_metadata`] works on
@@ -319,11 +315,15 @@ fn extended_refusal(f: &FrameKind) -> Option<&'static str> {
 /// YCbCr unless the Adobe transform is 0 or the identifiers are `R`, `G`, `B`; four are YCCK only
 /// with Adobe transform 2, otherwise Adobe-style inverted CMYK. rusty_jpeg returns CMYK and YCCK as
 /// ink amounts (0 = no ink), as craft-jpeg did.
-fn extended_transform(f: &FrameKind, adobe_transform: Option<u8>) -> rusty_jpeg::decode::ColorTransform {
+///
+/// zune-jpeg, the 8-bit decoder before the house swap, read the same files the same way, except a
+/// three-component file with Adobe transform 0 (stored RGB), which it took for CMYK and couldn't
+/// open, and an Adobe transform other than 0, 1 or 2, which it refused.
+fn colour_transform(ids: &[u8], adobe_transform: Option<u8>) -> rusty_jpeg::decode::ColorTransform {
     use rusty_jpeg::decode::ColorTransform;
-    match f.ids.len() {
+    match ids.len() {
         1 => ColorTransform::Grayscale,
-        3 if adobe_transform == Some(0) || f.ids == *b"RGB" => ColorTransform::RGB,
+        3 if adobe_transform == Some(0) || ids == b"RGB" => ColorTransform::RGB,
         3 => ColorTransform::YCbCr,
         4 if adobe_transform == Some(2) => ColorTransform::YCCK,
         _ => ColorTransform::CMYK,
@@ -375,7 +375,7 @@ fn decode_extended(bytes: &[u8], f: &FrameKind, limits: &Limits, adobe_transform
     };
     let mut dec = Decoder::new(src);
     dec.set_max_decoding_buffer_size(limits.alloc_usize());
-    dec.set_color_transform(extended_transform(f, adobe_transform));
+    dec.set_color_transform(colour_transform(&f.ids, adobe_transform));
     let wide = f.precision > 8;
     let (img, header) = if wide {
         let px = dec.decode_u16().map_err(rusty_jpeg_error)?;
@@ -398,50 +398,126 @@ fn decode_extended(bytes: &[u8], f: &FrameKind, limits: &Limits, adobe_transform
 /// truncated or not, are far above this.
 const MAX_PIXELS_PER_BYTE: u64 = 2048;
 
-/// House swap (Remade With Rust): the pixels of a complete 8-bit JPEG from `rusty_jpeg`, read the way
-/// `zune-jpeg` reads its `input` colour space (grey, YCbCr or RGB to RGB; CMYK inverted; YCCK to
-/// inverted CMY with K inverted, exactly the conversions the zune path makes below). `None` sends the
-/// file to `zune-jpeg` as before: any file rusty_jpeg refuses (it fails fast on damaged entropy-coded
-/// data, which zune-jpeg conceals), a colour space it isn't asked to read, or a result that isn't the
-/// expected size. Pixels differ from zune-jpeg's by a few levels at most (IDCT and upsampling rounding).
-/// rusty_jpeg 0.4.9+ recovers damaged streams by default; it runs strict here, so a damaged file is
-/// still refused and goes to zune-jpeg as before.
-fn rusty_jpeg_pixels(bytes: &[u8], input: ColorSpace, w: u32, h: u32, layout: ChannelLayout, limits: &Limits) -> Option<Vec<u8>> {
-    use rusty_jpeg::decode::{ColorTransform, Decoder, PixelFormat};
-    let (transform, want) = match input {
-        ColorSpace::Luma => (ColorTransform::Grayscale, PixelFormat::L8),
-        ColorSpace::YCbCr => (ColorTransform::YCbCr, PixelFormat::RGB24),
-        ColorSpace::RGB => (ColorTransform::RGB, PixelFormat::RGB24),
-        ColorSpace::CMYK => (ColorTransform::CMYK, PixelFormat::CMYK32),
-        ColorSpace::YCCK => (ColorTransform::YCCK, PixelFormat::CMYK32),
-        _ => return None,
-    };
-    let mut dec = Decoder::new(bytes);
-    dec.set_strict(true);
+/// An 8-bit JPEG from `rusty_jpeg` (house swap, in place of zune-jpeg and the 0.4.7 swap's split
+/// between the two): grey, RGB (from YCbCr or stored RGB), or CMYK as ink amounts (Adobe-style
+/// inverted CMYK; YCCK converted to the inverted CMY with K inverted), the conversions zune-jpeg's
+/// path made (see [`colour_transform`]). `ids` are the frame's component identifiers when the
+/// marker walk found them.
+///
+/// **Damaged files:** the decoder runs in its default mode, which recovers damaged and cut-short
+/// data as libjpeg-turbo does (the block where the data runs out finished from zero bits, the rest
+/// of the segment grey; a bad code read as symbol 0; resynchronised at the next restart marker).
+/// Photo opened such files before through zune-jpeg's concealment (and a file cut short was never
+/// sent to rusty_jpeg), so a file that opened still opens; where its data is damaged the pixels can
+/// differ. `repaired` says the decoder repaired something.
+fn decode_8bit(source: &[u8], ids: Option<&[u8]>, adobe: Option<u8>, scan: (DataEnd, u64), limits: &Limits) -> Result<(Image, bool), CodecError> {
+    use rusty_jpeg::decode::{CodingProcess, Decoder, PixelFormat};
+    let (end, scan_bytes) = scan;
+    let mut dec = Decoder::new(source);
     dec.set_max_decoding_buffer_size(limits.alloc_usize());
-    dec.set_color_transform(transform);
-    let px = dec.decode().ok()?;
-    let info = dec.info()?;
+    dec.read_info().map_err(rusty_jpeg_error)?;
+    let header = dec.frame_header().ok_or_else(|| err("no dimensions"))?;
+    // What the marker walk didn't route to the extended path (a stray byte before the frame
+    // header): zune-jpeg read none of these either.
+    if header.precision != 8 {
+        return Err(CodecError::unsupported(F, format!("{}-bit JPEG", header.precision)));
+    }
+    if header.coding_process == CodingProcess::Lossless {
+        return Err(CodecError::unsupported(F, "lossless JPEG is not supported"));
+    }
+    let (w, h) = (u32::from(header.width), u32::from(header.height));
+    let nc = usize::from(header.components);
+    let (layout, want) = match nc {
+        1 => (ChannelLayout::Gray, PixelFormat::L8),
+        3 => (ChannelLayout::Rgb, PixelFormat::RGB24),
+        4 => (ChannelLayout::Cmyk, PixelFormat::CMYK32),
+        n => return Err(CodecError::unsupported(F, format!("{n} components"))),
+    };
+    limits.check(w, h, layout, SampleType::U8)?;
+    // The decoder fills whatever the scan no longer describes, and allocates the whole output
+    // once a scan holds a byte, so a short scan under a large frame is a gigabyte of synthesized
+    // output from a few kilobytes of file (#8597), truncated or not. The budget is the scan data
+    // itself, not `bytes.len()`, which APP padding can inflate without describing one more pixel;
+    // where the walk stops early on an odd layout, what it couldn't read counts as scan data.
+    if u64::from(w) * u64::from(h) / MAX_PIXELS_PER_BYTE > scan_bytes {
+        let what = if end == DataEnd::Truncated { "the truncated scan" } else { "the scan data" };
+        return Err(err(format!("{what} is too short for the frame it declares")));
+    }
+    let unnamed = vec![0u8; nc];
+    let ids = ids.filter(|ids| ids.len() == nc).unwrap_or(&unnamed);
+    dec.set_color_transform(colour_transform(ids, adobe));
+    let px = dec.decode().map_err(rusty_jpeg_error)?;
+    let info = dec.info().ok_or_else(|| err("no frame header"))?;
     let expected = w as usize * h as usize * layout.channels();
-    (info.pixel_format == want && u32::from(info.width) == w && u32::from(info.height) == h && px.len() == expected).then_some(px)
+    if info.pixel_format != want || u32::from(info.width) != w || u32::from(info.height) != h || px.len() != expected {
+        return Err(err("short pixel buffer"));
+    }
+    Ok((Image::from_raw(w, h, layout, SampleType::U8, px)?, !dec.warnings().is_empty()))
 }
 
-/// Whether [`decode`] took a file's pixels from `rusty_jpeg` (`true`) or from the `zune-jpeg`
-/// fallback, for the tests that pin the routing (house swap).
+/// The decoder before the house swap, kept for the 8-bit files rusty_jpeg refuses (the gate found
+/// bit-flipped files whose damage is in a header: a corrupt marker, a sequential scan declaring a
+/// spectral selection, an odd SOF; zune-jpeg's lenient parser reads past it), so such a file still
+/// opens as before. The same size, limit and scan-data checks apply. When both refuse, the caller
+/// reports rusty_jpeg's error.
+fn decode_zune(source: &[u8], scan: (DataEnd, u64), limits: &Limits) -> Result<Image, CodecError> {
+    use zune_core::bytestream::ZCursor;
+    use zune_core::colorspace::ColorSpace;
+    use zune_core::options::DecoderOptions;
+    let (end, scan_bytes) = scan;
+    let options = DecoderOptions::default().set_strict_mode(false).set_max_width(65535).set_max_height(65535);
+    let mut dec = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(source), options);
+    dec.decode_headers().map_err(err)?;
+    let (w, h) = dec.dimensions().ok_or_else(|| err("no dimensions"))?;
+    let (w, h) = (w as u32, h as u32);
+    let input = dec.input_colorspace().ok_or_else(|| err("no colorspace"))?;
+    let (out_cs, layout) = match input {
+        ColorSpace::Luma | ColorSpace::LumaA => (ColorSpace::Luma, ChannelLayout::Gray),
+        ColorSpace::CMYK => (ColorSpace::CMYK, ChannelLayout::Cmyk),
+        ColorSpace::YCCK => (ColorSpace::YCCK, ChannelLayout::Cmyk),
+        _ => (ColorSpace::RGB, ChannelLayout::Rgb),
+    };
+    limits.check(w, h, layout, SampleType::U8)?;
+    if u64::from(w) * u64::from(h) / MAX_PIXELS_PER_BYTE > scan_bytes {
+        let what = if end == DataEnd::Truncated { "the truncated scan" } else { "the scan data" };
+        return Err(err(format!("{what} is too short for the frame it declares")));
+    }
+    dec.set_options(dec.options().jpeg_set_out_colorspace(out_cs));
+    let mut px = dec.decode().map_err(err)?;
+    let expected = w as usize * h as usize * layout.channels();
+    if px.len() < expected {
+        return Err(err("short pixel buffer"));
+    }
+    px.truncate(expected);
+    match input {
+        // Adobe-style CMYK is stored inverted (255 = no ink).
+        ColorSpace::CMYK => px.iter_mut().for_each(|v| *v = 255 - *v),
+        ColorSpace::YCCK => {
+            for p in px.as_chunks_mut::<4>().0 {
+                let (y, cb, cr) = (p[0] as f32, p[1] as f32 - 128.0, p[2] as f32 - 128.0);
+                let c = y + 1.402 * cr;
+                let m = y - 0.344_136 * cb - 0.714_136 * cr;
+                let yy = y + 1.772 * cb;
+                p[0] = c.round().clamp(0.0, 255.0) as u8;
+                p[1] = m.round().clamp(0.0, 255.0) as u8;
+                p[2] = yy.round().clamp(0.0, 255.0) as u8;
+                p[3] = 255 - p[3];
+            }
+        }
+        _ => {}
+    }
+    Image::from_raw(w, h, layout, SampleType::U8, px)
+}
+
+/// Whether [`decode`] reads the file with `rusty_jpeg` without repairing anything (house swap: every
+/// JPEG is read by rusty_jpeg now; this says the stream is complete and well formed, as a strict
+/// decode would), for the tests that pin the decoder.
 #[doc(hidden)]
 pub fn decoded_by_rusty_jpeg(bytes: &[u8]) -> bool {
-    let options = DecoderOptions::default().set_strict_mode(false).set_max_width(65535).set_max_height(65535);
-    let mut dec = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), options);
-    if dec.decode_headers().is_err() || data_end(bytes).0 == DataEnd::Truncated || uses_extended(bytes) {
-        return false;
-    }
-    let (Some((w, h)), Some(input)) = (dec.dimensions(), dec.input_colorspace()) else { return false };
-    let layout = match input {
-        ColorSpace::Luma | ColorSpace::LumaA => ChannelLayout::Gray,
-        ColorSpace::CMYK | ColorSpace::YCCK => ChannelLayout::Cmyk,
-        _ => ChannelLayout::Rgb,
-    };
-    rusty_jpeg_pixels(bytes, input, w as u32, h as u32, layout, &Limits::default()).is_some()
+    let mut dec = rusty_jpeg::decode::Decoder::new(bytes);
+    dec.set_strict(true);
+    dec.set_max_decoding_buffer_size(Limits::default().alloc_usize());
+    data_end(bytes).0 == DataEnd::Complete && dec.decode().is_ok()
 }
 
 pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, CodecError> {
@@ -480,66 +556,19 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, CodecError>
         }
         return Ok(img);
     }
-    let options = DecoderOptions::default().set_strict_mode(false).set_max_width(65535).set_max_height(65535);
+    // 8-bit files: rusty_jpeg in its recovering mode (see `decode_8bit`).
     let stripped = without_extended_xmp(bytes);
-    let mut dec = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(stripped.as_deref().unwrap_or(bytes)), options);
-    dec.decode_headers().map_err(err)?;
-    let (w, h) = dec.dimensions().ok_or_else(|| err("no dimensions"))?;
-    let (w, h) = (w as u32, h as u32);
-    let input = dec.input_colorspace().ok_or_else(|| err("no colorspace"))?;
-    let (out_cs, layout) = match input {
-        ColorSpace::Luma | ColorSpace::LumaA => (ColorSpace::Luma, ChannelLayout::Gray),
-        ColorSpace::CMYK => (ColorSpace::CMYK, ChannelLayout::Cmyk),
-        ColorSpace::YCCK => (ColorSpace::YCCK, ChannelLayout::Cmyk),
-        _ => (ColorSpace::RGB, ChannelLayout::Rgb),
-    };
-    limits.check(w, h, layout, SampleType::U8)?;
-    // The backend fills whatever the scan no longer describes, and allocates the whole output
-    // once a scan holds a byte, so a short scan under a large frame is a gigabyte of synthesized
-    // output from a few kilobytes of file (#8597), truncated or not. The budget is the scan data
-    // itself, not `bytes.len()`, which APP padding can inflate without describing one more pixel;
-    // where the walk stops early on an odd layout, what it couldn't read counts as scan data.
-    if u64::from(w) * u64::from(h) / MAX_PIXELS_PER_BYTE > scan_bytes {
-        let what = if end == DataEnd::Truncated { "the truncated scan" } else { "the scan data" };
-        return Err(err(format!("{what} is too short for the frame it declares")));
-    }
-    // House swap: rusty_jpeg reads complete files; files cut short and files it refuses stay on zune-jpeg.
     let source = stripped.as_deref().unwrap_or(bytes);
-    if end != DataEnd::Truncated
-        && let Some(px) = rusty_jpeg_pixels(source, input, w, h, layout, limits)
-    {
-        let mut img = Image::from_raw(w, h, layout, SampleType::U8, px)?;
-        img.icc = meta.icc;
-        img.meta = Metadata { exif: meta.exif, xmp: meta.xmp, dpi: meta.dpi, photoshop_resources: meta.photoshop, ..Default::default() };
-        return Ok(img);
-    }
-    dec.set_options(dec.options().jpeg_set_out_colorspace(out_cs));
-    let mut px = dec.decode().map_err(err)?;
-    let expected = w as usize * h as usize * layout.channels();
-    if px.len() < expected {
-        return Err(err("short pixel buffer"));
-    }
-    px.truncate(expected);
-    match input {
-        // Adobe-style CMYK is stored inverted (255 = no ink).
-        ColorSpace::CMYK => px.iter_mut().for_each(|v| *v = 255 - *v),
-        ColorSpace::YCCK => {
-            for p in px.as_chunks_mut::<4>().0 {
-                let (y, cb, cr) = (p[0] as f32, p[1] as f32 - 128.0, p[2] as f32 - 128.0);
-                let c = y + 1.402 * cr;
-                let m = y - 0.344_136 * cb - 0.714_136 * cr;
-                let yy = y + 1.772 * cb;
-                p[0] = c.round().clamp(0.0, 255.0) as u8;
-                p[1] = m.round().clamp(0.0, 255.0) as u8;
-                p[2] = yy.round().clamp(0.0, 255.0) as u8;
-                p[3] = 255 - p[3];
-            }
-        }
-        _ => {}
-    }
-    let mut img = Image::from_raw(w, h, layout, SampleType::U8, px)?;
+    let kind = frame_kind(bytes);
+    let img = match decode_8bit(source, kind.as_ref().map(|k| k.ids.as_slice()), meta.adobe_transform, (end, scan_bytes), limits) {
+        Ok((img, _repaired)) => Ok(img),
+        Err(e) => decode_zune(source, (end, scan_bytes), limits).map_err(|_| e),
+    };
+    let mut img = img?;
     img.icc = meta.icc;
     img.meta = Metadata { exif: meta.exif, xmp: meta.xmp, dpi: meta.dpi, photoshop_resources: meta.photoshop, ..Default::default() };
+    // As before the house swap: an 8-bit file says "truncated" only when it is cut short. A
+    // complete file with damaged data opens without a warning, as it did through zune-jpeg.
     if end == DataEnd::Truncated {
         img.warnings.push(DecodeWarning::Truncated { format: F });
     }
@@ -1078,15 +1107,14 @@ mod tests {
     #[test]
     fn the_extended_path_picks_colour_as_craft_jpeg_did() {
         use rusty_jpeg::decode::ColorTransform as T;
-        let kind = |ids: &[u8]| FrameKind { marker: 0xC1, precision: 12, ids: ids.to_vec(), at: 2 };
-        assert_eq!(extended_transform(&kind(&[1]), None), T::Grayscale);
-        assert_eq!(extended_transform(&kind(&[1, 2, 3]), None), T::YCbCr);
-        assert_eq!(extended_transform(&kind(&[1, 2, 3]), Some(1)), T::YCbCr);
-        assert_eq!(extended_transform(&kind(&[1, 2, 3]), Some(0)), T::RGB);
-        assert_eq!(extended_transform(&kind(b"RGB"), None), T::RGB);
-        assert_eq!(extended_transform(&kind(&[1, 2, 3, 4]), None), T::CMYK);
-        assert_eq!(extended_transform(&kind(&[1, 2, 3, 4]), Some(0)), T::CMYK);
-        assert_eq!(extended_transform(&kind(&[1, 2, 3, 4]), Some(2)), T::YCCK);
+        assert_eq!(colour_transform(&[1], None), T::Grayscale);
+        assert_eq!(colour_transform(&[1, 2, 3], None), T::YCbCr);
+        assert_eq!(colour_transform(&[1, 2, 3], Some(1)), T::YCbCr);
+        assert_eq!(colour_transform(&[1, 2, 3], Some(0)), T::RGB);
+        assert_eq!(colour_transform(b"RGB", None), T::RGB);
+        assert_eq!(colour_transform(&[1, 2, 3, 4], None), T::CMYK);
+        assert_eq!(colour_transform(&[1, 2, 3, 4], Some(0)), T::CMYK);
+        assert_eq!(colour_transform(&[1, 2, 3, 4], Some(2)), T::YCCK);
         assert_eq!(frame_kind(&twelve_bit_huffman_block()).map(|f| (f.marker, f.precision, f.ids)), Some((0xC1, 12, vec![1])));
     }
 
@@ -1165,5 +1193,81 @@ mod tests {
         cut[sof + 5..sof + 9].copy_from_slice(&[0x4E, 0x20, 0x4E, 0x20]);
         let e = crate::decode(&cut).unwrap_err();
         assert!(e.to_string().contains("too short for the frame it declares"), "{e}");
+    }
+
+    /// A 64 × 64 photo-like baseline 4:2:0 JPEG (Photo's default export).
+    fn gradient_jpeg() -> Vec<u8> {
+        let (w, h) = (64usize, 64usize);
+        let rgb: Vec<u8> = (0..w * h).flat_map(|i| [(i % w * 4) as u8, (i / w * 4) as u8, (i * 7) as u8]).collect();
+        let img = Image::from_raw(w as u32, h as u32, ChannelLayout::Rgb, SampleType::U8, rgb).unwrap();
+        crate::encode(&img, Format::Jpeg, &EncodeOptions::default()).unwrap()
+    }
+
+    /// A complete 8-bit file with corrupt scan data (an invalid Huffman code) still opens, as
+    /// zune-jpeg's concealment opened it before the house swap, and without the truncation warning,
+    /// as before. rusty_jpeg recovers it in its default mode; a strict decode refuses it.
+    #[test]
+    fn a_complete_jpeg_with_corrupt_data_still_opens_without_a_warning() {
+        let good = gradient_jpeg();
+        let data = last_scan_data(&good);
+        let mid = data + (good.len() - 2 - data) / 2;
+        let mut bad = good.clone();
+        // 24 one-bits (stuffed FF bytes): no code of any Huffman table is all ones.
+        bad[mid..mid + 6].copy_from_slice(&[0xFF, 0x00, 0xFF, 0x00, 0xFF, 0x00]);
+        assert_eq!(data_end(&bad).0, DataEnd::Complete);
+        assert!(!decoded_by_rusty_jpeg(&bad), "the corruption is real: a strict decode refuses it");
+        let back = crate::decode_as(Format::Jpeg, &bad).unwrap();
+        assert_eq!((back.dimensions(), back.layout()), ((64, 64), ChannelLayout::Rgb));
+        assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+        assert!(decoded_by_rusty_jpeg(&good));
+    }
+
+    /// A file cut short opens with the truncation warning, as it did through zune-jpeg, and what
+    /// arrived decodes as in the whole file.
+    #[test]
+    fn a_cut_short_jpeg_opens_with_what_arrived() {
+        let good = gradient_jpeg();
+        let data = last_scan_data(&good);
+        let mut cut = good[..data + (good.len() - data) * 3 / 4].to_vec();
+        if cut.last() == Some(&0xFF) {
+            cut.pop();
+        }
+        assert_eq!(data_end(&cut).0, DataEnd::Truncated);
+        let whole = crate::decode_as(Format::Jpeg, &good).unwrap();
+        let back = crate::decode_as(Format::Jpeg, &cut).unwrap();
+        assert_eq!(back.warnings, vec![DecodeWarning::Truncated { format: Format::Jpeg }]);
+        let rows = 64 * 3 * 8;
+        assert_eq!(&back.data()[..rows], &whole.data()[..rows], "the first rows arrived whole");
+    }
+
+    /// A sequential scan whose header declares a spectral selection (a bit flip in the SOS) is
+    /// refused by rusty_jpeg; zune-jpeg read past it before the house swap, and still does, so the
+    /// file opens as it did.
+    #[test]
+    fn a_header_rusty_jpeg_refuses_still_opens_through_zune_jpeg() {
+        let good = gradient_jpeg();
+        let sos = good.windows(2).rposition(|p| p == [0xFF, 0xDA]).unwrap();
+        let ns = usize::from(good[sos + 4]);
+        let se = sos + 5 + 2 * ns + 1;
+        assert_eq!(good[se], 63, "Se of a baseline scan");
+        let mut bad = good.clone();
+        bad[se] = 62;
+        let mut strict = rusty_jpeg::decode::Decoder::new(&bad[..]);
+        assert!(strict.decode().is_err(), "rusty_jpeg refuses the scan header");
+        let back = crate::decode_as(Format::Jpeg, &bad).unwrap();
+        assert_eq!((back.dimensions(), back.layout()), ((64, 64), ChannelLayout::Rgb));
+    }
+
+    /// The 8-bit colour rule on files the decoder writes: grey stays grey, CMYK comes back as ink.
+    #[test]
+    fn eight_bit_layouts_come_back_as_written() {
+        for (layout, px) in [(ChannelLayout::Gray, vec![40u8; 16 * 16]), (ChannelLayout::Cmyk, [0u8, 64, 128, 255].repeat(16 * 16))] {
+            let img = Image::from_raw(16, 16, layout, SampleType::U8, px.clone()).unwrap();
+            let bytes = crate::encode(&img, Format::Jpeg, &EncodeOptions::default()).unwrap();
+            let back = crate::decode_as(Format::Jpeg, &bytes).unwrap();
+            assert_eq!((back.layout(), back.sample_type()), (layout, SampleType::U8));
+            let worst = back.data().iter().zip(&px).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            assert!(worst <= 3, "{layout:?}: {worst}");
+        }
     }
 }

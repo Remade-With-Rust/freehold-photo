@@ -475,24 +475,29 @@ fn lossless_jpeg(src: &[u8], s: &Segment, rows: usize, samples: usize, layout: J
 /// hostile SOF cannot size a buffer larger than the tile the IFD declares (which `limits` has
 /// already charged).
 fn lossy_jpeg(src: &[u8], s: &Segment, rows: usize, samples: usize, bits: u32, tiled: bool, limits: &Limits) -> Result<Vec<u16>> {
-    use zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions};
+    use rusty_jpeg::decode::Decoder;
     if bits != 8 {
         return Err(RawError::unsupported(format!("lossy DNG with {bits}-bit samples (lossy JPEG tiles are 8-bit)")));
     }
-    let out = match samples {
-        1 => ColorSpace::Luma,
-        3 => ColorSpace::RGB,
-        n => return Err(RawError::unsupported(format!("lossy DNG with {n} samples per pixel (1 or 3 are supported)"))),
-    };
-    // zune-jpeg re-sorts and re-checks every pending Extended XMP fragment after each marker it
-    // parses, which is quadratic in a tile of many small fragments; a raw tile has no metadata.
+    if samples != 1 && samples != 3 {
+        return Err(RawError::unsupported(format!("lossy DNG with {samples} samples per pixel (1 or 3 are supported)")));
+    }
+    // A raw tile has no metadata. Refused as before the house swap (zune-jpeg re-sorted pending
+    // Extended XMP fragments after every marker, quadratic in a tile of many small fragments).
     if has_extended_xmp(src) {
         return Err(RawError::unsupported("lossy JPEG tile with Extended XMP metadata"));
     }
-    let options = DecoderOptions::default().jpeg_set_out_colorspace(out).set_max_width(s.w).set_max_height(s.h);
-    let mut dec = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(src), options);
-    dec.decode_headers().map_err(|e| RawError::malformed(format!("lossy JPEG tile header: {e:?}")))?;
-    let f = dec.info().ok_or_else(|| RawError::malformed("lossy JPEG tile has no header"))?;
+    // House swap: rusty_jpeg (Remade With Rust) reads the header and decodes the tile, in place of
+    // zune-jpeg. Its default mode recovers a damaged tile (libjpeg-turbo's recovery), as zune-jpeg's
+    // error-tolerant mode concealed one.
+    let mut dec = Decoder::new(src);
+    // The decoder's own size cap is the segment (set before the header is read, so it holds from
+    // the frame header on): a hostile SOF cannot size a buffer larger than the IFD declares.
+    let cap = s.w.checked_mul(s.h.max(rows)).and_then(|n| n.checked_mul(samples)).ok_or_else(|| RawError::malformed("lossy JPEG tile is too large"))?;
+    dec.set_max_decoding_buffer_size(cap);
+    dec.set_color_transform(tile_transform(src, samples));
+    dec.read_info().map_err(|e| RawError::malformed(format!("lossy JPEG tile header: {e}")))?;
+    let f = dec.frame_header().ok_or_else(|| RawError::malformed("lossy JPEG tile has no header"))?;
     let (fw, fh) = (usize::from(f.width), usize::from(f.height));
     let coded_rows = if tiled { s.h } else { rows };
     if fw != s.w || (fh != coded_rows && fh != rows) {
@@ -501,14 +506,16 @@ fn lossy_jpeg(src: &[u8], s: &Segment, rows: usize, samples: usize, bits: u32, t
     if usize::from(f.components) != samples {
         return Err(RawError::malformed(format!("lossy JPEG tile has {} components, expected {samples}", f.components)));
     }
+    if f.precision != 8 {
+        return Err(RawError::malformed(format!("lossy JPEG tile has {}-bit samples, expected 8", f.precision)));
+    }
+    // zune-jpeg read only DCT frames; a lossless frame here is not a lossy DNG tile.
+    if f.coding_process == rusty_jpeg::decode::CodingProcess::Lossless {
+        return Err(RawError::malformed("lossy JPEG tile is a lossless JPEG"));
+    }
     let need = fw.checked_mul(fh).and_then(|n| n.checked_mul(samples)).ok_or_else(|| RawError::malformed("lossy JPEG tile is too large"))?;
     limits.check(fw as u64, fh as u64, samples as u64 * 2)?;
-    // House swap: rusty_jpeg (Remade With Rust) decodes the tile; one it refuses (it fails fast on
-    // damaged data, which zune-jpeg conceals) goes to zune-jpeg as before.
-    let decoded = match rusty_jpeg_tile(src, dec.input_colorspace(), samples, need) {
-        Some(px) => px,
-        None => dec.decode().map_err(|e| RawError::malformed(format!("lossy JPEG tile: {e:?}")))?,
-    };
+    let decoded = dec.decode().map_err(|e| RawError::malformed(format!("lossy JPEG tile: {e}")))?;
     if decoded.len() != need {
         return Err(RawError::malformed(format!("lossy JPEG tile holds {} samples, expected {need}", decoded.len())));
     }
@@ -519,25 +526,51 @@ fn lossy_jpeg(src: &[u8], s: &Segment, rows: usize, samples: usize, bits: u32, t
     Ok(v)
 }
 
-/// A lossy DNG tile's samples from `rusty_jpeg` (house swap), read as zune-jpeg reads its `input`
-/// colour space: grey as grey, YCbCr or RGB as RGB. `None` sends the tile to zune-jpeg: a tile
-/// rusty_jpeg refuses, a colour space it isn't asked to read, or a result that isn't `need` samples.
-fn rusty_jpeg_tile(src: &[u8], input: Option<zune_core::colorspace::ColorSpace>, samples: usize, need: usize) -> Option<Vec<u8>> {
-    use rusty_jpeg::decode::{ColorTransform, Decoder};
-    use zune_core::colorspace::ColorSpace;
-    let transform = match (samples, input?) {
-        (1, ColorSpace::Luma) => ColorTransform::Grayscale,
-        (3, ColorSpace::YCbCr) => ColorTransform::YCbCr,
-        (3, ColorSpace::RGB) => ColorTransform::RGB,
-        _ => return None,
-    };
-    let mut dec = Decoder::new(src);
-    // rusty_jpeg 0.4.9+ recovers damaged data by default; strict keeps such a tile on zune-jpeg.
-    dec.set_strict(true);
-    dec.set_max_decoding_buffer_size(need);
-    dec.set_color_transform(transform);
-    let px = dec.decode().ok()?;
-    (px.len() == need).then_some(px)
+/// How a tile's components become its samples, as zune-jpeg read them before the house swap: one
+/// component is grey; three are YCbCr turned back into the stored R, G, B, unless the component
+/// identifiers are `R`, `G`, `B` or an Adobe APP14 segment says transform 0, when they are the
+/// samples themselves.
+fn tile_transform(src: &[u8], samples: usize) -> rusty_jpeg::decode::ColorTransform {
+    use rusty_jpeg::decode::ColorTransform;
+    if samples == 1 {
+        return ColorTransform::Grayscale;
+    }
+    let (adobe, ids) = tile_markers(src);
+    if adobe == Some(0) || ids == *b"RGB" { ColorTransform::RGB } else { ColorTransform::YCbCr }
+}
+
+/// The Adobe APP14 transform byte and the frame's component identifiers, from the marker segments
+/// before the first scan (stray bytes skip to the next `FF`, as a header parse does).
+fn tile_markers(b: &[u8]) -> (Option<u8>, Vec<u8>) {
+    let (mut adobe, mut ids) = (None, Vec::new());
+    let mut i = 2; // past SOI
+    while let Some(&byte) = b.get(i) {
+        if byte != 0xFF {
+            match b.get(i..).and_then(|r| r.iter().position(|&v| v == 0xFF)) {
+                Some(n) => i += n,
+                None => break,
+            }
+            continue;
+        }
+        match b.get(i + 1) {
+            None | Some(0xD9 | 0xDA) => break,
+            Some(0xFF) => i += 1,
+            Some(0x01 | 0xD0..=0xD8) => i += 2,
+            Some(&code) => {
+                let Some(len) = b.get(i + 2..i + 4).map(|l| usize::from(u16::from_be_bytes([l[0], l[1]]))) else { break };
+                let seg = b.get(i + 4..(i + 2 + len).min(b.len())).unwrap_or_default();
+                if code == 0xEE && seg.len() >= 12 && seg.starts_with(b"Adobe") {
+                    adobe = seg.get(11).copied();
+                }
+                if matches!(code, 0xC0..=0xCF) && !matches!(code, 0xC4 | 0xC8 | 0xCC) && ids.is_empty() {
+                    let n = usize::from(seg.get(5).copied().unwrap_or(0));
+                    ids = (0..n).filter_map(|k| seg.get(6 + 3 * k).copied()).collect();
+                }
+                i += 2 + len;
+            }
+        }
+    }
+    (adobe, ids)
 }
 
 /// Whether a JPEG stream has an APP1 Extended XMP segment before its first scan. Walks the
