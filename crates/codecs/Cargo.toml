@@ -26,6 +26,7 @@ image = { workspace = true, features = ["bmp", "tga", "ico", "qoi", "hdr"] }
 rusty_png.workspace = true
 rusty_gif.workspace = true
 rusty_webp.workspace = true
+# rusty_jpeg also decodes the 12-bit and arithmetic-coded JPEGs zune-jpeg does not (craft-jpeg before).
 rusty_jpeg.workspace = true
 tiff = { version = "0.11", default-features = false, features = ["deflate", "fax", "jpeg", "lzw"] }
 exr = { version = "1.73", default-features = false }
@@ -35,8 +36,6 @@ flate2.workspace = true
 # The fallback for damaged JPEGs rusty_jpeg refuses (concealed as before), and for files cut short.
 zune-jpeg = "0.5"
 zune-core = "0.5"
-# 12-bit and arithmetic-coded JPEG, which zune-jpeg does not decode.
-craft-jpeg.workspace = true
 # Pure-Rust modular JPEG XL lossless encoder.
 zune-jpegxl = { version = "=0.5.2", default-features = false, features = ["std"] }
 craft-heif = { workspace = true, optional = true }

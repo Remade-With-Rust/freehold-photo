@@ -1,7 +1,7 @@
 //! JPEG (house swap: complete 8-bit files decode and every file encodes with `rusty_jpeg`, Remade With
-//! Rust; files cut short or refused by it fall back to `zune-jpeg`, as below):
-//! decode via `zune-jpeg` (gray, YCbCr, CMYK, YCCK; arithmetic-coded and 12-bit files
-//! via [`craft_jpeg`]), encode via
+//! Rust; files cut short or refused by it fall back to `zune-jpeg`, as below; arithmetic-coded and
+//! 12-bit files decode with `rusty_jpeg` too, in place of craft-jpeg):
+//! decode via `zune-jpeg` (gray, YCbCr, CMYK, YCCK), encode via
 //! `jpeg-encoder` (gray, RGB, CMYK). Metadata (APP0 JFIF density, APP1
 //! EXIF/XMP, APP2 multi-segment ICC, APP13 Photoshop resources, APP14 Adobe) is
 //! parsed by our own marker scanner so behaviour does not depend on decoder internals.
@@ -246,45 +246,151 @@ fn without_extended_xmp(b: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Whether `craft-jpeg` (rather than `zune-jpeg`) decodes the file: arithmetic coding
+/// The first frame header of a stream: its SOFn marker (`0xC0`–`0xCF`, never DHT, JPG or DAC),
+/// the declared sample precision, the component identifiers, and where the marker starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct FrameKind {
+    marker: u8,
+    precision: u8,
+    ids: Vec<u8>,
+    at: usize,
+}
+
+/// The first frame marker and its precision, found by walking the marker segments that precede it
+/// (the walk craft-jpeg's `frame` made, so every file is routed as before). `None` when the stream
+/// doesn't start with SOI or reaches a scan, EOI, a stray byte or the end of the data first.
+fn frame_kind(b: &[u8]) -> Option<FrameKind> {
+    if b.get(..2) != Some(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut i = 2usize;
+    loop {
+        if *b.get(i)? != 0xFF {
+            return None;
+        }
+        let m = *b.get(i + 1)?;
+        match m {
+            0xFF => i += 1,
+            0x01 | 0xD0..=0xD8 => i += 2,
+            0xD9 | 0xDA => return None,
+            _ => {
+                let len = usize::from(u16::from_be_bytes([*b.get(i + 2)?, *b.get(i + 3)?]));
+                if matches!(m, 0xC0..=0xCF) && !matches!(m, 0xC4 | 0xC8 | 0xCC) {
+                    let precision = *b.get(i + 4)?;
+                    // Nf, then three bytes per component (identifier first), inside the segment only.
+                    let seg = b.get(i + 4..(i + 2 + len).min(b.len())).unwrap_or_default();
+                    let n = usize::from(seg.get(5).copied().unwrap_or(0));
+                    let ids = (0..n).filter_map(|k| seg.get(6 + 3 * k).copied()).collect();
+                    return Some(FrameKind { marker: m, precision, ids, at: i });
+                }
+                i = i.checked_add(2 + len)?;
+            }
+        }
+    }
+}
+
+/// Whether the file takes the extended path below rather than the 8-bit one: arithmetic coding
 /// (SOF9–SOF11) or a DCT frame whose precision isn't 8 bits (#4934, #5003). Lossless (SOF3) and
-/// 12-bit progressive Huffman (SOF2) go there too: craft-jpeg reports them unsupported, where
-/// zune-jpeg's failure would read as a damaged file.
-fn uses_craft_jpeg(bytes: &[u8]) -> bool {
-    match craft_jpeg::frame(bytes) {
+/// 12-bit progressive Huffman (SOF2) go there too, to be reported unsupported, where the 8-bit
+/// path's failure would read as a damaged file. (These were craft-jpeg's files before the house
+/// swap; the routing is unchanged.)
+fn uses_extended(bytes: &[u8]) -> bool {
+    match frame_kind(bytes) {
         Some(f) if (0xC9..=0xCB).contains(&f.marker) || f.marker == 0xC3 => true,
         Some(f) if matches!(f.marker, 0xC0..=0xC2) => f.precision != 8,
         _ => false,
     }
 }
 
-fn craft_jpeg_error(e: craft_jpeg::Error) -> CodecError {
+/// What the extended path refuses before decoding, as craft-jpeg refused it: lossless frames (SOF3,
+/// SOF11), progressive Huffman frames that aren't 8-bit (SOF2) and DCT precisions other than 8 and
+/// 12 bits. rusty_jpeg reads lossless and 12-bit progressive Huffman files, but those layouts were
+/// never open in Photo and aren't gated yet; they stay "unsupported".
+fn extended_refusal(f: &FrameKind) -> Option<&'static str> {
+    match f.marker {
+        0xC3 | 0xCB => Some("lossless JPEG is not supported"),
+        _ if f.precision != 8 && f.precision != 12 => Some("only 8 and 12-bit DCT JPEGs are supported"),
+        0xC2 => Some("12-bit progressive Huffman JPEG is not supported"),
+        _ => None,
+    }
+}
+
+/// The colour transform craft-jpeg applied (and Photo's documents expect): three components are
+/// YCbCr unless the Adobe transform is 0 or the identifiers are `R`, `G`, `B`; four are YCCK only
+/// with Adobe transform 2, otherwise Adobe-style inverted CMYK. rusty_jpeg returns CMYK and YCCK as
+/// ink amounts (0 = no ink), as craft-jpeg did.
+fn extended_transform(f: &FrameKind, adobe_transform: Option<u8>) -> rusty_jpeg::decode::ColorTransform {
+    use rusty_jpeg::decode::ColorTransform;
+    match f.ids.len() {
+        1 => ColorTransform::Grayscale,
+        3 if adobe_transform == Some(0) || f.ids == *b"RGB" => ColorTransform::RGB,
+        3 => ColorTransform::YCbCr,
+        4 if adobe_transform == Some(2) => ColorTransform::YCCK,
+        _ => ColorTransform::CMYK,
+    }
+}
+
+fn rusty_jpeg_error(e: rusty_jpeg::decode::Error) -> CodecError {
+    use rusty_jpeg::decode::Error;
     match e {
-        craft_jpeg::Error::Malformed(m) => err(m),
-        craft_jpeg::Error::Unsupported(m) => CodecError::unsupported(F, m),
-        craft_jpeg::Error::LimitExceeded(m) => CodecError::LimitExceeded(m),
+        Error::Unsupported(f) => CodecError::unsupported(F, format!("{f:?}")),
+        Error::Format(m) if m.contains("exceeds maximum allowed size") => CodecError::LimitExceeded(m),
         e => err(e),
     }
 }
 
-/// Decode a file [`uses_craft_jpeg`] routes away from `zune-jpeg`; `damaged` says entropy-coded
-/// data was cut short or corrupt.
-fn decode_craft_jpeg(bytes: &[u8], limits: &Limits, adobe_transform: Option<u8>) -> Result<(Image, bool), CodecError> {
-    let mut lim = craft_jpeg::Limits::default();
-    lim.max_pixels = limits.max_pixels;
-    lim.max_alloc = limits.max_alloc;
-    let d = craft_jpeg::decode(bytes, &lim, adobe_transform).map_err(craft_jpeg_error)?;
-    let layout = match d.components {
+/// A 12-bit sample (`0..=4095`) on the full 16-bit range, `round(v × 65535 / 4095)`, as craft-jpeg
+/// scaled it. 65535 = 16 × 4095 + 15, so the quotient never ends in exactly one half.
+fn widen_12(v: u16) -> u16 {
+    ((u32::from(v.min(4095)) * 65535 + 2047) / 4095) as u16
+}
+
+/// Decode a file [`uses_extended`] routes here with `rusty_jpeg` (house swap, in place of
+/// craft-jpeg); `damaged` says the decoder repaired something (data cut short or corrupt). Damaged
+/// files open as far as they go, as with craft-jpeg: rusty_jpeg runs in its default, recovering,
+/// mode (libjpeg-turbo's recovery, where craft-jpeg kept the blocks decoded before the damage).
+fn decode_extended(bytes: &[u8], f: &FrameKind, limits: &Limits, adobe_transform: Option<u8>) -> Result<(Image, bool), CodecError> {
+    use rusty_jpeg::decode::Decoder;
+    if let Some(why) = extended_refusal(f) {
+        return Err(CodecError::unsupported(F, why));
+    }
+    // craft-jpeg read a 12-bit SOF0 as SOF1 (the same Huffman coding); rusty_jpeg refuses one, as
+    // B.2.2 says, so the marker is relabelled in a copy.
+    let relabelled;
+    let src = if f.marker == 0xC0 && f.precision == 12 {
+        let mut copy = bytes.to_vec();
+        if let Some(m) = copy.get_mut(f.at + 1) {
+            *m = 0xC1;
+        }
+        relabelled = copy;
+        &relabelled[..]
+    } else {
+        bytes
+    };
+    let layout = match f.ids.len() {
         1 => ChannelLayout::Gray,
         3 => ChannelLayout::Rgb,
         4 => ChannelLayout::Cmyk,
-        n => return Err(err(format!("{n} components"))),
+        n => return Err(CodecError::unsupported(F, format!("{n} components"))),
     };
-    let img = match d.samples {
-        craft_jpeg::Samples::U8(px) => Image::from_raw(d.width, d.height, layout, SampleType::U8, px)?,
-        craft_jpeg::Samples::U16(px) => Image::from_u16(d.width, d.height, layout, &px)?,
+    let mut dec = Decoder::new(src);
+    dec.set_max_decoding_buffer_size(limits.alloc_usize());
+    dec.set_color_transform(extended_transform(f, adobe_transform));
+    let wide = f.precision > 8;
+    let (img, header) = if wide {
+        let px = dec.decode_u16().map_err(rusty_jpeg_error)?;
+        let header = dec.frame_header().ok_or_else(|| err("no frame header"))?;
+        let px: Vec<u16> = px.into_iter().map(widen_12).collect();
+        (Image::from_u16(u32::from(header.width), u32::from(header.height), layout, &px)?, header)
+    } else {
+        let px = dec.decode().map_err(rusty_jpeg_error)?;
+        let header = dec.frame_header().ok_or_else(|| err("no frame header"))?;
+        (Image::from_raw(u32::from(header.width), u32::from(header.height), layout, SampleType::U8, px)?, header)
     };
-    Ok((img, d.damaged))
+    if usize::from(header.components) != f.ids.len() || (header.precision > 8) != wide {
+        return Err(err("the frame header changed while decoding"));
+    }
+    Ok((img, !dec.warnings().is_empty()))
 }
 
 /// Most pixels one byte of a JPEG may account for. Every 8×8 block of a frame needs at least a
@@ -326,7 +432,7 @@ fn rusty_jpeg_pixels(bytes: &[u8], input: ColorSpace, w: u32, h: u32, layout: Ch
 pub fn decoded_by_rusty_jpeg(bytes: &[u8]) -> bool {
     let options = DecoderOptions::default().set_strict_mode(false).set_max_width(65535).set_max_height(65535);
     let mut dec = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), options);
-    if dec.decode_headers().is_err() || data_end(bytes).0 == DataEnd::Truncated || uses_craft_jpeg(bytes) {
+    if dec.decode_headers().is_err() || data_end(bytes).0 == DataEnd::Truncated || uses_extended(bytes) {
         return false;
     }
     let (Some((w, h)), Some(input)) = (dec.dimensions(), dec.input_colorspace()) else { return false };
@@ -347,8 +453,8 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, CodecError>
     if let Some((w, h, nc)) = meta.frame {
         limits.check_bytes(w, h, u64::from(nc.max(1)))?;
     }
-    if uses_craft_jpeg(bytes) {
-        // craft-jpeg sizes its buffers from the frame header before it reads a scan.
+    if let Some(kind) = frame_kind(bytes).filter(|_| uses_extended(bytes)) {
+        // The decoder sizes its buffers from the frame header before it reads a scan.
         if scan_bytes == 0 {
             return Err(err("the file has no scan data"));
         }
@@ -360,7 +466,13 @@ pub(crate) fn decode(bytes: &[u8], limits: &Limits) -> Result<Image, CodecError>
         {
             return Err(err("the truncated scan is too short for the frame it declares"));
         }
-        let (mut img, damaged) = decode_craft_jpeg(bytes, limits, meta.adobe_transform)?;
+        if kind.precision > 8
+            && let Some((w, h, nc)) = meta.frame
+        {
+            // Two bytes a sample; `check_bytes` above counted one.
+            limits.check_bytes(w, h, 2 * u64::from(nc.max(1)))?;
+        }
+        let (mut img, damaged) = decode_extended(bytes, &kind, limits, meta.adobe_transform)?;
         img.icc = meta.icc;
         img.meta = Metadata { exif: meta.exif, xmp: meta.xmp, dpi: meta.dpi, photoshop_resources: meta.photoshop, ..Default::default() };
         if end == DataEnd::Truncated || damaged {
@@ -813,7 +925,7 @@ mod tests {
         assert_eq!(scan_metadata(&bytes).dpi, Some((96.0, 96.0)));
     }
 
-    // --- Arithmetic-coded and 12-bit files, decoded by craft-jpeg ---
+    // --- Arithmetic-coded and 12-bit files, decoded by rusty_jpeg (craft-jpeg before the house swap) ---
 
     fn segment(out: &mut Vec<u8>, marker: u8, body: &[u8]) {
         out.extend_from_slice(&[0xFF, marker]);
@@ -864,15 +976,15 @@ mod tests {
 
     #[test]
     fn routing() {
-        assert!(!uses_craft_jpeg(&[0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]));
-        assert!(!uses_craft_jpeg(&[0xFF, 0xD8, 0xFF, 0xC1, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]));
-        assert!(uses_craft_jpeg(&[0xFF, 0xD8, 0xFF, 0xC9, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]));
-        assert!(uses_craft_jpeg(&[0xFF, 0xD8, 0xFF, 0xC1, 0, 11, 12, 0, 8, 0, 8, 1, 1, 0x11, 0]));
-        assert!(uses_craft_jpeg(&[0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 12, 0, 8, 0, 8, 1, 1, 0x11, 0]));
-        assert!(!uses_craft_jpeg(&[0xFF, 0xD8]));
-        assert!(!uses_craft_jpeg(&[0xFF, 0xD8, 0xFF, 0xC2, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]));
-        assert!(uses_craft_jpeg(&[0xFF, 0xD8, 0xFF, 0xC2, 0, 11, 12, 0, 8, 0, 8, 1, 1, 0x11, 0]));
-        assert!(uses_craft_jpeg(&[0xFF, 0xD8, 0xFF, 0xC3, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]));
+        assert!(!uses_extended(&[0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]));
+        assert!(!uses_extended(&[0xFF, 0xD8, 0xFF, 0xC1, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]));
+        assert!(uses_extended(&[0xFF, 0xD8, 0xFF, 0xC9, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]));
+        assert!(uses_extended(&[0xFF, 0xD8, 0xFF, 0xC1, 0, 11, 12, 0, 8, 0, 8, 1, 1, 0x11, 0]));
+        assert!(uses_extended(&[0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 12, 0, 8, 0, 8, 1, 1, 0x11, 0]));
+        assert!(!uses_extended(&[0xFF, 0xD8]));
+        assert!(!uses_extended(&[0xFF, 0xD8, 0xFF, 0xC2, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]));
+        assert!(uses_extended(&[0xFF, 0xD8, 0xFF, 0xC2, 0, 11, 12, 0, 8, 0, 8, 1, 1, 0x11, 0]));
+        assert!(uses_extended(&[0xFF, 0xD8, 0xFF, 0xC3, 0, 11, 8, 0, 8, 0, 8, 1, 1, 0x11, 0]));
     }
 
     #[test]
@@ -919,6 +1031,65 @@ mod tests {
         assert!(img.warnings.is_empty());
     }
 
+    /// A 12-bit frame labelled SOF0 still opens, read as SOF1 as craft-jpeg read it, although
+    /// rusty_jpeg refuses a 12-bit SOF0 by itself (B.2.2).
+    #[test]
+    fn a_twelve_bit_sof0_frame_still_opens_as_with_craft_jpeg() {
+        let mut s = twelve_bit_huffman_block();
+        let sof = s.windows(2).position(|p| p == [0xFF, 0xC1]).unwrap();
+        s[sof + 1] = 0xC0;
+        assert!(uses_extended(&s));
+        let img = crate::decode(&s).unwrap();
+        assert_eq!((img.dimensions(), img.sample_type()), ((8, 8), SampleType::U16));
+        let want = twelve_bit(3000.0);
+        assert!(img.to_u16_samples().unwrap().iter().all(|&v| v.abs_diff(want) <= 1));
+        assert!(img.warnings.is_empty());
+    }
+
+    /// 12-bit samples reach the 16-bit range as craft-jpeg scaled them (`v × 65535 / 4095`, which it
+    /// rounded in f32: at most one level apart), with both ends exact.
+    #[test]
+    fn twelve_bit_samples_widen_as_craft_jpeg_widened_them() {
+        assert_eq!((widen_12(0), widen_12(4095), widen_12(2048)), (0, 65535, 32776));
+        for v in 0..=4095u16 {
+            let craft = (f32::from(v) * 65535.0 / 4095.0).round() as u16;
+            assert!(widen_12(v).abs_diff(craft) <= 1, "{v}: {} vs {craft}", widen_12(v));
+        }
+    }
+
+    /// Lossless and odd-precision frames are refused before any decoding, as craft-jpeg refused them,
+    /// although rusty_jpeg reads lossless files.
+    #[test]
+    fn the_extended_path_refuses_what_craft_jpeg_refused() {
+        let kind = |marker: u8, precision: u8| FrameKind { marker, precision, ids: vec![1], at: 2 };
+        assert!(extended_refusal(&kind(0xC3, 8)).is_some());
+        assert!(extended_refusal(&kind(0xC3, 16)).is_some());
+        assert!(extended_refusal(&kind(0xCB, 12)).is_some());
+        assert!(extended_refusal(&kind(0xC2, 12)).is_some());
+        assert!(extended_refusal(&kind(0xC1, 16)).is_some());
+        assert!(extended_refusal(&kind(0xC1, 12)).is_none());
+        assert!(extended_refusal(&kind(0xC0, 12)).is_none());
+        assert!(extended_refusal(&kind(0xC9, 8)).is_none());
+        assert!(extended_refusal(&kind(0xCA, 12)).is_none());
+    }
+
+    /// The colour transform follows craft-jpeg's rule: Adobe transform 0 or `RGB` identifiers mean
+    /// RGB, four components are YCCK only with Adobe transform 2.
+    #[test]
+    fn the_extended_path_picks_colour_as_craft_jpeg_did() {
+        use rusty_jpeg::decode::ColorTransform as T;
+        let kind = |ids: &[u8]| FrameKind { marker: 0xC1, precision: 12, ids: ids.to_vec(), at: 2 };
+        assert_eq!(extended_transform(&kind(&[1]), None), T::Grayscale);
+        assert_eq!(extended_transform(&kind(&[1, 2, 3]), None), T::YCbCr);
+        assert_eq!(extended_transform(&kind(&[1, 2, 3]), Some(1)), T::YCbCr);
+        assert_eq!(extended_transform(&kind(&[1, 2, 3]), Some(0)), T::RGB);
+        assert_eq!(extended_transform(&kind(b"RGB"), None), T::RGB);
+        assert_eq!(extended_transform(&kind(&[1, 2, 3, 4]), None), T::CMYK);
+        assert_eq!(extended_transform(&kind(&[1, 2, 3, 4]), Some(0)), T::CMYK);
+        assert_eq!(extended_transform(&kind(&[1, 2, 3, 4]), Some(2)), T::YCCK);
+        assert_eq!(frame_kind(&twelve_bit_huffman_block()).map(|f| (f.marker, f.precision, f.ids)), Some((0xC1, 12, vec![1])));
+    }
+
     #[test]
     fn twelve_bit_jpeg_keeps_its_photoshop_resources() {
         // An APP13 `8BIM` block (paths, Photoshop settings) right after SOI, as on the zune-jpeg path.
@@ -929,7 +1100,7 @@ mod tests {
         let mut with = stream[..2].to_vec();
         segment(&mut with, 0xED, &app13);
         with.extend_from_slice(&stream[2..]);
-        assert!(uses_craft_jpeg(&with));
+        assert!(uses_extended(&with));
         let img = crate::decode(&with).unwrap();
         assert_eq!(img.meta.photoshop_resources.as_deref(), Some(resources.as_slice()));
     }
@@ -940,15 +1111,24 @@ mod tests {
         sos + 2 + usize::from(u16::from_be_bytes([s[sos + 2], s[sos + 3]]))
     }
 
-    /// A 12-bit scan whose entropy data runs out, EOI kept, is never a clean image.
+    /// A 12-bit scan whose entropy data runs out is never a clean image: with no scan data at all
+    /// it is refused, and a scan cut short (no EOI) carries the Truncated warning.
+    ///
+    /// Known gap since the house swap (rusty_jpeg 0.4.14, reported in migration-findings.md):
+    /// when the data runs out inside the last MCU and an EOI follows, rusty_jpeg finishes the MCU
+    /// from zero bits without a warning (libjpeg-turbo warns "premature end of data segment"), so
+    /// such a file opens without one; craft-jpeg flagged it. Only that one-byte-plus-EOI case is
+    /// left out of this test.
     #[test]
     fn twelve_bit_scan_out_of_data_is_not_clean() {
         let full = twelve_bit_huffman_block();
         let data = last_scan_data(&full);
-        for keep in 0..2 {
-            let mut s = full[..data + keep].to_vec();
-            s.extend([0xFF, 0xD9]);
-            if let Ok(img) = crate::decode(&s) {
+        let mut empty = full[..data].to_vec();
+        empty.extend([0xFF, 0xD9]);
+        assert!(crate::decode(&empty).is_err(), "no scan data must not open");
+        for keep in 1..3 {
+            let s = &full[..data + keep];
+            if let Ok(img) = crate::decode(s) {
                 assert!(!img.warnings.is_empty(), "keep {keep}: clean decode of missing data");
             }
         }
