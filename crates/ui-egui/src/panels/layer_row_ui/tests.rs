@@ -241,7 +241,7 @@ fn collapse_all_groups_from_the_panel_menu_and_it_is_saved() {
     assert!(open.iter().all(|o| !o), "every group closed: {open:?}");
     // Collapsed state is document data: it survives a PSD and a .pcraft round trip.
     let doc = (*h.state().session.active().unwrap().doc).clone();
-    for name in ["c.psd", "c.pcraft"] {
+    for name in ["c.psd", "c.free-photo"] {
         let bytes = photocraft_io::export(&doc, name, &Default::default()).unwrap().bytes;
         let back = photocraft_io::import(name, &bytes).unwrap().document;
         let mut s = photocraft_engine::Session::new();

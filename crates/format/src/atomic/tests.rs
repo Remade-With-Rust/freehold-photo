@@ -92,14 +92,14 @@ const NO_RETRY: RenameRetry = RenameRetry { attempts: 0, first_delay_ms: 0 };
 #[test]
 fn a_failed_publication_flush_is_reported_and_can_be_retried() {
     let d = TempDir::new("publication-flush");
-    let p = d.0.join("document.pcraft");
+    let p = d.0.join("document.free-photo");
     std::fs::write(&p, ORIGINAL).unwrap();
     let fs = Faulty { fail_sync_dir: Some(Err(io::ErrorKind::Other)), ..Default::default() };
 
     let error = atomic_write_with(&fs, NO_RETRY, &p, b"new document").unwrap_err();
     assert_eq!(fs.synced.get(), 1, "{error}");
     assert_eq!(error.kind(), io::ErrorKind::Other);
-    assert!(error.to_string().contains("document.pcraft"), "{error}");
+    assert!(error.to_string().contains("document.free-photo"), "{error}");
     assert!(error.to_string().contains("may not survive"), "{error}");
     assert!(!error.to_string().contains(UNCHANGED), "the replacement already happened: {error}");
     assert_eq!(std::fs::read(&p).unwrap(), b"new document");
@@ -630,13 +630,13 @@ fn sync_file_flushes_a_local_file() {
 #[test]
 fn a_failed_directory_flush_is_reported_not_swallowed() {
     let d = TempDir::new("syncdir");
-    let p = d.0.join("doc.pcraft");
+    let p = d.0.join("doc.free-photo");
     std::fs::write(&p, ORIGINAL).unwrap();
     let fs = Faulty { fail_sync_dir: Some(Err(io::ErrorKind::Other)), ..Default::default() };
     let e = atomic_write_with(&fs, NO_RETRY, &p, b"new").unwrap_err();
     assert_eq!(e.kind(), io::ErrorKind::Other);
     let msg = e.to_string();
-    assert!(msg.contains("doc.pcraft") && msg.contains("may not survive"), "{msg}");
+    assert!(msg.contains("doc.free-photo") && msg.contains("may not survive"), "{msg}");
     assert_eq!(std::fs::read(&p).unwrap(), b"new", "published: the new bytes are in place");
     assert_no_temp(&d.0);
 }
@@ -648,7 +648,7 @@ fn a_failed_directory_flush_is_reported_not_swallowed() {
 #[test]
 fn a_directory_flush_the_file_system_cannot_do_still_saves() {
     let d = TempDir::new("syncdir-unsupported");
-    let p = d.0.join("doc.pcraft");
+    let p = d.0.join("doc.free-photo");
     let fs = Faulty { fail_sync_dir: Some(Err(io::ErrorKind::Unsupported)), ..Default::default() };
     atomic_write_with(&fs, NO_RETRY, &p, b"new").unwrap();
     assert_eq!(std::fs::read(&p).unwrap(), b"new");
@@ -682,7 +682,7 @@ fn windows_unsupported_directory_flush_codes_are_classified() {
 #[test]
 fn a_share_that_cannot_flush_a_directory_still_saves() {
     let d = TempDir::new("syncdir-smb");
-    let p = d.0.join("doc.pcraft");
+    let p = d.0.join("doc.free-photo");
     for code in [1, 50] {
         let fs = Faulty { fail_sync_dir: Some(Ok(code)), ..Default::default() };
         atomic_write_with(&fs, NO_RETRY, &p, b"new").unwrap();
@@ -785,15 +785,15 @@ fn the_temporary_file_is_not_a_dot_file() {
 /// `.{file}.{pid}-{n}.pcsave.tmp` are still cleaned up; nothing else is.
 #[test]
 fn temp_owner_reads_both_name_forms_and_nothing_else() {
-    assert_eq!(temp_owner(&temp_name("doc.pcraft")), Some(std::process::id()));
-    assert_eq!(temp_owner("doc.pcraft.42-7.pcsave.tmp"), Some(42));
-    assert_eq!(temp_owner(".doc.pcraft.42-7.pcsave.tmp"), Some(42), "the dot-prefixed form older versions wrote");
+    assert_eq!(temp_owner(&temp_name("doc.free-photo")), Some(std::process::id()));
+    assert_eq!(temp_owner("doc.free-photo.42-7.pcsave.tmp"), Some(42));
+    assert_eq!(temp_owner(".doc.free-photo.42-7.pcsave.tmp"), Some(42), "the dot-prefixed form older versions wrote");
     assert_eq!(temp_owner(".hidden.psd.42-0.pcsave.tmp"), Some(42), "a dot file's own temp file");
     assert_eq!(temp_owner("doc.42-18446744073709551615.pcsave.tmp"), Some(42), "the largest counter");
     assert_eq!(temp_owner("doc.0-0.pcsave.tmp"), Some(0), "a lone zero is a number temp_name writes");
     for other in [
-        "doc.pcraft",
-        "doc.pcraft.42-7.tmp",
+        "doc.free-photo",
+        "doc.free-photo.42-7.tmp",
         "doc.42-7.pcsave",
         ".42-7.pcsave.tmp",
         "doc.x-7.pcsave.tmp",

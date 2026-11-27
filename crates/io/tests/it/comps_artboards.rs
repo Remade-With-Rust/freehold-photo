@@ -245,7 +245,7 @@ fn synthetic_pcraft_roundtrip_keeps_everything() {
 
     let png = export(&d, "x.png", &ExportOptions::default()).unwrap().bytes;
     assert!(import("pcraft", &png).is_ok());
-    assert!(matches!(import("broken.pcraft", b"not a native bundle"), Err(photocraft_io::IoError::Pcraft(_))));
+    assert!(matches!(import("broken.free-photo", b"not a native bundle"), Err(photocraft_io::IoError::Pcraft(_))));
 }
 
 /// A layer at (4, 4) whose preserved `shmd` block offsets it by `(dx, 0)` in comp 1, plus the

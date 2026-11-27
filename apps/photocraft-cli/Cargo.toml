@@ -1,6 +1,6 @@
 [package]
 name = "photocraft-cli"
-description = "Headless PhotoCraft: convert, inspect, run commands, batch, MCP server"
+description = "Headless Freehold Photo: convert, inspect, run commands, batch, MCP server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -22,7 +22,7 @@ name = "photocraft_cli"
 path = "src/lib.rs"
 
 [[bin]]
-name = "photocraft-cli"
+name = "freehold-photo-cli"
 path = "src/main.rs"
 
 [[example]]
@@ -30,7 +30,7 @@ name = "gpu_bench"
 required-features = ["gpu"]
 
 [dependencies]
-rusty_alloc-api = { workspace = true }
+rusty_alloc-api = { workspace = true, features = ["secure"] }
 photocraft-automation = { path = "../../crates/automation" }
 photocraft-doc = { workspace = true }
 photocraft-engine = { workspace = true }

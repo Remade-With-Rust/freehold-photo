@@ -156,7 +156,7 @@ fn svg_smart_render_cache_tracks_destination_profile_and_transform() {
         assert!((warped.pixel(10, 8)[0] - corrected.pixel(3, 3)[0]).abs() < 0.01, "warp must keep corrected colours");
         linear.layers = vec![Layer::new("Saved SVG", LayerContent::Smart(smart.clone()))];
         let saved = encode_source(&linear).unwrap();
-        let reopened = decode_source("saved.pcraft", &saved).unwrap();
+        let reopened = decode_source("saved.free-photo", &saved).unwrap();
         let LayerContent::Smart(restored) = &reopened.layers[0].content else { panic!("smart object lost on save") };
         assert_eq!(restored.source, smart.source);
         assert_eq!(restored.transform, smart.transform);

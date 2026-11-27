@@ -50,7 +50,7 @@ fn layered_saves_keep_the_xmp_whatever_the_option() {
     for opts in [ExportOptions::default(), ExportOptions { xmp: XmpEmbed::None, ..ExportOptions::default() }] {
         let psd = export(&doc_with_xmp(), "out.psd", &opts).expect("psd");
         assert!(leaks_xmp(&psd.bytes), "PSD always keeps the document XMP");
-        let pcraft = export(&doc_with_xmp(), "out.pcraft", &opts).expect("pcraft");
-        assert!(leaks_xmp(&pcraft.bytes), ".pcraft always keeps the document XMP");
+        let pcraft = export(&doc_with_xmp(), "out.free-photo", &opts).expect("pcraft");
+        assert!(leaks_xmp(&pcraft.bytes), ".free-photo always keeps the document XMP");
     }
 }

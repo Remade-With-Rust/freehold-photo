@@ -139,7 +139,7 @@ codegen-units = 1
 
 # The browser build (apps/photocraft-web, `data-cargo-profile` in its index.html). Hosts cap the
 # size of a single file (Cloudflare Pages/Workers: 25 MiB), and the wasm is downloaded on every
-# visit, so this profile optimizes for size: fat LTO, opt-level "z" for PhotoCraft's own crates,
+# visit, so this profile optimizes for size: fat LTO, opt-level "z" for Freehold Photo's own crates,
 # "s" for dependencies and for the crates that decode files, and 3 for pixel processing (filters
 # and compositing). Dependencies stay at "s": at "z" the whole wasm grows (by 0.4 MB, measured).
 # panic stays the target default (wasm32-unknown-unknown aborts; AGENTS.md's `panic = "unwind"`
@@ -229,9 +229,20 @@ egui_demo_lib = { git = "https://github.com/storytold/egui.git", rev = "6d518fc7
 egui_inspection = { git = "https://github.com/storytold/egui.git", rev = "6d518fc799681571963842f95b55a6b68431b15a" }
 winit = { git = "https://github.com/storytold/winit.git", rev = "a517b3846ee8457d84ee4975110bfda6797c44dc" }
 # craft-pdf's vendored Hayro trees: consumers patch the same craft-libs revision (crates/pdf README).
-hayro = { git = "https://github.com/storytold/craft-libs", rev = "6e03f65bf45181db77ba6229716e6624db9eb25b" }
-hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "6e03f65bf45181db77ba6229716e6624db9eb25b" }
-hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "6e03f65bf45181db77ba6229716e6624db9eb25b" }
-hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "6e03f65bf45181db77ba6229716e6624db9eb25b" }
+hayro = { path = "../craft-libs-6e03f65/vendor/hayro" }
+hayro-syntax = { path = "../craft-libs-6e03f65/vendor/hayro-syntax" }
+hayro-interpret = { path = "../craft-libs-6e03f65/vendor/hayro-interpret" }
+hayro-jbig2 = { path = "../craft-libs-6e03f65/vendor/hayro-jbig2" }
 # Remade With Rust: serde_json fork with byte-identical output, for the whole dependency graph.
 serde_json = { git = "https://github.com/Remade-With-Rust/rusty_json_turbo", rev = "fedea2aa8025f4d7fd4eb02ea6041fbbee4d4d34" }
+
+[patch."https://github.com/storytold/craft-libs"]
+craft-ui = { path = "../craft-libs-6e03f65/crates/ui" }
+craft-print = { path = "../craft-libs-6e03f65/crates/print" }
+craft-heif = { path = "../craft-libs-6e03f65/crates/heif" }
+craft-pdf = { path = "../craft-libs-6e03f65/crates/pdf" }
+craft-docpath = { path = "../craft-libs-6e03f65/crates/docpath" }
+craft-i18n = { path = "../craft-libs-6e03f65/crates/i18n" }
+craft-update = { path = "../craft-libs-6e03f65/crates/update" }
+craft-fonts-build = { path = "../craft-libs-6e03f65/crates/fonts-build" }
+craft-pcraft-format = { path = "../craft-libs-b8f7d93/crates/pcraft-format" }

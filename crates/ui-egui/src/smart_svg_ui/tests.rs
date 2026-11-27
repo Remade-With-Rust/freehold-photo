@@ -123,7 +123,7 @@ fn routing_keeps_automation_non_svg_and_unrelated_commands_internal() {
     let st = app.session.active_mut().unwrap();
     let layer = st.active_layer.unwrap();
     let LayerContent::Smart(smart) = &mut Arc::make_mut(&mut st.doc).layer_mut(layer).unwrap().content else { panic!("smart") };
-    smart.source = SmartSource::Embedded { file_name: "Embedded.pcraft".into(), bytes: Arc::new(vec![]) };
+    smart.source = SmartSource::Embedded { file_name: "Embedded.free-photo".into(), bytes: Arc::new(vec![]) };
     assert!(intercept(&mut app, "layer.smartObjects.editContents", &json!({})).is_none());
     assert!(calls.borrow().is_empty());
 }
@@ -221,7 +221,7 @@ fn missing_external_service_keeps_internal_edit_and_save_back() {
     let st = app.session.active().unwrap();
     let LayerContent::Smart(smart) = &st.doc.layer(layer).unwrap().content else { panic!("smart") };
     let SmartSource::Embedded { file_name, bytes } = &smart.source else { panic!("embedded") };
-    assert!(file_name.ends_with(".pcraft"));
+    assert!(file_name.ends_with(".free-photo"));
     assert_ne!(&**bytes, SVG.as_bytes());
     assert_eq!(smart.cache.as_ref().unwrap().rgba(32, 32), [0.0, 1.0, 0.0, 1.0]);
     assert_eq!(st.history.past_len(), history + 1);

@@ -73,7 +73,7 @@ fn form(app: &mut PhotocraftApp, command: &str, label: &str, fields: Value, choi
 /// File › Scripts › Browse… lists Photoshop's script types (matching its filter, #2452) plus the
 /// JSON/text/droplet files the engine parses; selecting a Photoshop script gets the engine's
 /// "not Photoshop ExtendScript" error instead of hiding those files from the picker.
-const SCRIPT_EXTENSIONS: &[&str] = &["psjs", "ccjs", "jsx", "js", "jsxbin", "json", "txt", "pcdroplet"];
+const SCRIPT_EXTENSIONS: &[&str] = &["psjs", "ccjs", "jsx", "js", "jsxbin", "json", "txt", "free-photo-droplet", "pcdroplet"];
 
 /// Menu items fronted here (dialogs before the engine command). `None` when not ours.
 pub fn invoke(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &Value) -> Option<Result<Value, String>> {
@@ -111,7 +111,7 @@ pub fn invoke(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str, params: &V
             let (name, set) = (action.name.clone(), action.set.clone());
             let (names, sets) = crate::actions::action_form_choices(app);
             let mut fields =
-                json!({"path": format!("{dir}/{name}.pcdroplet"), "name": name, "action": name, "output": format!("{dir}/droplet-output"), "format": "same"});
+                json!({"path": format!("{dir}/{name}.free-photo-droplet"), "name": name, "action": name, "output": format!("{dir}/droplet-output"), "format": "same"});
             // The Set dropdown picks between same-named actions; an action outside any set has none.
             if let Some(set) = set {
                 fields["set"] = json!(set);

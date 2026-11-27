@@ -57,7 +57,7 @@ fn usage_and_unknown_command() {
     let out = ok(bin().arg("--help")).stdout;
     assert!(out.contains("convert"));
     let out = ok(bin().arg("--version")).stdout;
-    assert!(out.starts_with("photocraft-cli "));
+    assert!(out.starts_with("freehold-photo-cli "));
 }
 
 /// #423: `<subcommand> --help` and `-h` print usage and return at once (no inputs read, no files
@@ -70,7 +70,7 @@ fn every_subcommand_answers_help() {
             let o = bin().current_dir(&d).arg(sub).arg(help).arg("--out").arg("x.png").stdin(Stdio::null()).output().unwrap();
             let out = String::from_utf8_lossy(&o.stdout);
             assert_eq!(o.status.code(), Some(0), "{sub} {help}: {}", String::from_utf8_lossy(&o.stderr));
-            assert!(out.contains(&format!("photocraft-cli {sub}")), "{sub} {help}: {out}");
+            assert!(out.contains(&format!("freehold-photo-cli {sub}")), "{sub} {help}: {out}");
         }
     }
     // Help where a flag's value should be is still help, not a missing value or a file named `-h`.
@@ -85,7 +85,7 @@ fn every_subcommand_answers_help() {
     ] {
         let o = bin().current_dir(&d).args(args).stdin(Stdio::null()).output().unwrap();
         assert_eq!(o.status.code(), Some(0), "{args:?}: {}", String::from_utf8_lossy(&o.stderr));
-        assert!(String::from_utf8_lossy(&o.stdout).contains(&format!("photocraft-cli {}", args[0])), "{args:?}");
+        assert!(String::from_utf8_lossy(&o.stdout).contains(&format!("freehold-photo-cli {}", args[0])), "{args:?}");
     }
     assert_eq!(std::fs::read_dir(&d).unwrap().count(), 0, "help wrote nothing");
 }
@@ -228,7 +228,7 @@ fn server_validation_does_not_consume_stdio_or_create_files() {
 #[test]
 fn convert_png_pcraft_png_is_lossless() {
     let d = tmp("convert");
-    let (a, b, c) = (d.join("a.png"), d.join("b.pcraft"), d.join("c.png"));
+    let (a, b, c) = (d.join("a.png"), d.join("b.free-photo"), d.join("c.png"));
     write_png(&a, 37, 23, 7);
     ok(bin().args(["convert"]).arg(&a).arg(&b));
     assert!(photocraft_format::is_pcraft(&std::fs::read(&b).unwrap()));
@@ -313,7 +313,7 @@ fn info_and_convert_report_decode_warnings() {
 #[test]
 fn run_commands_and_save() {
     let d = tmp("run");
-    let out_pc = d.join("r.pcraft");
+    let out_pc = d.join("r.free-photo");
     let out = ok(bin()
         .args(["run", "--new", r#"{"width":40,"height":30,"name":"Run"}"#])
         .args(["--cmd", "layer.new.layer", "--params", r#"{"name":"Ink"}"#])
@@ -329,7 +329,7 @@ fn run_commands_and_save() {
     let info = ok(bin().arg("info").arg(&out_pc)).stdout;
     let v: Value = serde_json::from_str(&info).unwrap();
     // Saving a native document gives the reopened bundle its output filename.
-    assert_eq!(v["name"], "r.pcraft");
+    assert_eq!(v["name"], "r.free-photo");
     let names: Vec<&str> = v["layers"].as_array().unwrap().iter().filter_map(|l| l["name"].as_str()).collect();
     assert_eq!(names, ["Ink", "Background"]);
     // Continue from the saved file and export PNG.
@@ -370,7 +370,7 @@ fn run_continues_after_batch_file_errors_and_keeps_partial_results() {
     let good = d.join("good.png");
     let bad = d.join("bad.png");
     let batch_out = d.join("batch");
-    let caller_out = d.join("caller.pcraft");
+    let caller_out = d.join("caller.free-photo");
     write_png(&good, 6, 4, 3);
     std::fs::write(&bad, b"not a PNG").unwrap();
     let params = json!({"input":[good,bad],"output":batch_out,"format":"pcraft","steps":[
@@ -390,12 +390,12 @@ fn run_continues_after_batch_file_errors_and_keeps_partial_results() {
     let result = &rows[0]["result"];
     let files = result["files"].as_array().unwrap();
     assert_eq!(files.len(), 1);
-    assert_eq!(Path::new(files[0].as_str().unwrap()).canonicalize().unwrap(), batch_out.join("good.pcraft").canonicalize().unwrap());
+    assert_eq!(Path::new(files[0].as_str().unwrap()).canonicalize().unwrap(), batch_out.join("good.free-photo").canonicalize().unwrap());
     assert_eq!(result["errors"].as_array().unwrap().len(), 1);
     assert_eq!(result["errors"][0]["file"], json!(bad));
     assert!(result["errors"][0]["error"].as_str().is_some_and(|message| !message.is_empty()));
-    assert!(batch_out.join("good.pcraft").is_file());
-    assert!(!batch_out.join("bad.pcraft").exists());
+    assert!(batch_out.join("good.free-photo").is_file());
+    assert!(!batch_out.join("bad.free-photo").exists());
     assert_eq!(rows[2]["command"], "document.inspect");
     assert!(rows[2]["result"]["layers"].as_array().unwrap().iter().any(|layer| layer["name"] == "After batch"));
     assert!(caller_out.is_file());
@@ -521,7 +521,7 @@ fn batch_applies_actions_to_directory() {
     let body = String::from_utf16(&pairs.iter().map(|pair| u16::from_le_bytes(*pair)).collect::<Vec<_>>()).unwrap();
     assert_eq!(body, "Batch Start\r\n\r\nBatch End\r\n");
     for n in ["one", "two"] {
-        let info = ok(bin().arg("info").arg(outp.join(format!("{n}.pcraft")))).stdout;
+        let info = ok(bin().arg("info").arg(outp.join(format!("{n}.free-photo")))).stdout;
         let v: Value = serde_json::from_str(&info).unwrap();
         assert_eq!(v["layers"][0]["name"], "Batch");
     }
@@ -1204,7 +1204,7 @@ fn mcp_stdio_handshake_and_tool_call() {
     send(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}));
     let init = recv(1);
-    assert_eq!(init["result"]["serverInfo"]["name"], "photocraft", "{init}");
+    assert_eq!(init["result"]["serverInfo"]["name"], "freehold-photo", "{init}");
     send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
     send(json!({"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}));
     let tools = recv(2);
@@ -1307,7 +1307,7 @@ fn droplet_runs_an_action_on_files() {
     let d = tmp("droplet");
     write_png(&d.join("a.png"), 8, 4, 3);
     write_png(&d.join("b.png"), 6, 2, 5);
-    let droplet = d.join("rot.pcdroplet");
+    let droplet = d.join("rot.free-photo-droplet");
     std::fs::write(
         &droplet,
         json!({"photocraftDroplet": 1, "name": "rot", "action": {"steps": [["image.imageRotation.90cw", {}]]}, "options": {"format": "png"}}).to_string(),
@@ -1355,7 +1355,7 @@ fn tiff_output_is_flat_unless_tiff_layers_is_given() {
 fn pcraft_output_has_no_full_composite_unless_asked() {
     let d = tmp("pcraft-full-composite");
     let full = |path: &std::path::Path| photocraft_format::read_full_composite(&std::fs::read(path).unwrap()).unwrap().is_some();
-    for (name, flag, expect) in [("plain.pcraft", None, false), ("full.pcraft", Some("--pcraft-full-composite"), true)] {
+    for (name, flag, expect) in [("plain.free-photo", None, false), ("full.free-photo", Some("--pcraft-full-composite"), true)] {
         let out = d.join(name);
         let mut cmd = bin();
         cmd.args(["run", "--new", r#"{"width":16,"height":16}"#]);
@@ -1365,8 +1365,8 @@ fn pcraft_output_has_no_full_composite_unless_asked() {
         ok(cmd.arg("--out").arg(&out));
         assert_eq!(full(&out), expect, "{name}");
     }
-    let converted = d.join("converted.pcraft");
-    ok(bin().arg("convert").arg(d.join("plain.pcraft")).arg(&converted).arg("--pcraft-full-composite"));
+    let converted = d.join("converted.free-photo");
+    ok(bin().arg("convert").arg(d.join("plain.free-photo")).arg(&converted).arg("--pcraft-full-composite"));
     assert!(full(&converted));
     std::fs::remove_dir_all(d).unwrap();
 }
@@ -1478,7 +1478,7 @@ fn top_level_help_version_and_no_arguments() {
     for version in ["--version", "-V"] {
         let Invoke { code, stdout: out, stderr: err } = invoke(&[version]);
         assert_eq!((code, err.as_str()), (0, ""), "{version}");
-        assert!(out.starts_with("photocraft-cli ") && out.ends_with('\n') && out.lines().count() == 1, "{version}: {out}");
+        assert!(out.starts_with("freehold-photo-cli ") && out.ends_with('\n') && out.lines().count() == 1, "{version}: {out}");
     }
     let Invoke { code, stdout: out, stderr: err } = invoke(&["version"]);
     assert_eq!((code, out.is_empty()), (2, true));
@@ -1681,7 +1681,7 @@ fn serve_tcp_stderr(cmd: &mut Command) -> String {
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let mut err = String::new();
-    while !err.contains("photocraft-cli serving on") {
+    while !err.contains("freehold-photo-cli serving on") {
         match rx.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
             Ok(chunk) => err.push_str(&String::from_utf8_lossy(&chunk)),
             Err(_) => break,
@@ -1700,7 +1700,7 @@ fn control_port_env_switches_modes_with_a_notice_and_flags_win() {
     let port = free_port();
     let err = serve_tcp_stderr(bin().arg("serve").env("PHOTOCRAFT_CONTROL_PORT", port.to_string()));
     assert!(err.contains(&format!("PHOTOCRAFT_CONTROL_PORT={port} is set; serving on TCP instead of stdio")), "{err}");
-    assert!(err.contains("unset it to serve stdio") && err.contains("photocraft-cli serving on"), "{err}");
+    assert!(err.contains("unset it to serve stdio") && err.contains("freehold-photo-cli serving on"), "{err}");
 
     // No token is given, so the bridge fails after the notice.
     let err = with_var(&["mcp"], "PHOTOCRAFT_CONTROL_PORT", &port.to_string()).stderr;
@@ -1709,7 +1709,7 @@ fn control_port_env_switches_modes_with_a_notice_and_flags_win() {
 
     // The flag wins, so the variable's bad value is never parsed.
     let err = serve_tcp_stderr(bin().args(["serve", "--port"]).arg(port.to_string()).env("PHOTOCRAFT_CONTROL_PORT", "not-a-port"));
-    assert!(err.contains("photocraft-cli serving on") && !err.contains("PHOTOCRAFT_CONTROL_PORT"), "{err}");
+    assert!(err.contains("freehold-photo-cli serving on") && !err.contains("PHOTOCRAFT_CONTROL_PORT"), "{err}");
 
     // Empty or blank counts as unset: `serve` reads stdio (at its end, so it exits at once) and
     // `mcp` stays headless.
@@ -1777,9 +1777,9 @@ fn control_token_env_vars_are_the_flags_fallbacks() {
     // The server takes the variable's token, so it neither generates nor prints one; an empty
     // variable counts as unset.
     let err = serve_tcp_stderr(bin().args(["serve", "--port"]).arg(free_port().to_string()).env("PHOTOCRAFT_CONTROL_TOKEN", &token));
-    assert!(err.contains("photocraft-cli serving on") && !err.contains("control token"), "{err}");
+    assert!(err.contains("freehold-photo-cli serving on") && !err.contains("control token"), "{err}");
     let err = serve_tcp_stderr(bin().args(["serve", "--port"]).arg(free_port().to_string()).env("PHOTOCRAFT_CONTROL_TOKEN", ""));
-    assert!(err.contains("photocraft-cli serving on") && err.contains("photocraft-cli control token: "), "{err}");
+    assert!(err.contains("freehold-photo-cli serving on") && err.contains("freehold-photo-cli control token: "), "{err}");
 }
 
 /// #8802: Deselect with nothing selected is skipped in a `run`, as action playback does (#6744),
@@ -1787,7 +1787,7 @@ fn control_token_env_vars_are_the_flags_fallbacks() {
 #[test]
 fn run_skips_deselect_with_nothing_selected() {
     let folder = tmp("deselect-run");
-    let native = folder.join("out.pcraft").to_string_lossy().to_string();
+    let native = folder.join("out.free-photo").to_string_lossy().to_string();
     let Invoke { code, stdout, stderr } = invoke(&[
         "run",
         "--new",
@@ -1958,7 +1958,7 @@ fn mcp_reads_roots_in_order_with_fallback() {
     };
     send(json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"0"}}}));
-    assert_eq!(recv(1)["result"]["serverInfo"]["name"], "photocraft");
+    assert_eq!(recv(1)["result"]["serverInfo"]["name"], "freehold-photo");
     send(json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
     for (id, path, width) in [(2, "shared.png", 3), (3, "fallback.png", 6)] {
         send(json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"doc_open","arguments":{"path":path}}}));

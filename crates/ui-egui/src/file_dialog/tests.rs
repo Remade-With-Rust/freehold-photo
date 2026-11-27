@@ -33,11 +33,11 @@ fn pdn_save_requests_a_native_copy_without_overwriting_the_source() {
     let ctx = egui::Context::default();
     menus::invoke(&mut app, &ctx, "file.save", json!({})).unwrap();
     app.poll_file_dialog(&ctx, None);
-    assert!(matches!(open.borrow().as_slice(), [(FileDialogRequest::Save { suggested }, _)] if suggested == "/pics/layers.pcraft"));
-    answer(&open, Some(FileDialogAnswer::SaveTo("/pics/layers.pcraft".into())));
+    assert!(matches!(open.borrow().as_slice(), [(FileDialogRequest::Save { suggested }, _)] if suggested == "/pics/layers.free-photo"));
+    answer(&open, Some(FileDialogAnswer::SaveTo("/pics/layers.free-photo".into())));
     app.poll_file_dialog(&ctx, None);
-    assert_eq!(*written.borrow(), ["/pics/layers.pcraft"]);
-    assert_eq!(app.session.active().unwrap().path.as_deref(), Some("/pics/layers.pcraft"));
+    assert_eq!(*written.borrow(), ["/pics/layers.free-photo"]);
+    assert_eq!(app.session.active().unwrap().path.as_deref(), Some("/pics/layers.free-photo"));
 }
 
 /// A real flat JPEG import, optionally edited to contain another layer. A filename without a
@@ -94,7 +94,7 @@ fn save_dialog_preserves_flat_and_existing_layered_format_defaults() {
         ("/pics/My image.JPEG", false),
         ("/pics/My image.PSD", true),
         ("/pics/My image.psb", true),
-        ("/pics/My image.pcraft", true),
+        ("/pics/My image.free-photo", true),
         ("/pics/My image.TIF", true),
         ("/pics/My image.tiff", true),
     ] {
@@ -525,7 +525,7 @@ fn scripts_browse_lists_only_script_files() {
     assert!(matches!(
         open.borrow().first().map(|(r, _)| r),
         Some(FileDialogRequest::Open { multiple: false, extensions: Some(exts), .. })
-            if exts.iter().map(String::as_str).collect::<Vec<_>>() == ["psjs", "ccjs", "jsx", "js", "jsxbin", "json", "txt", "pcdroplet"]
+            if exts.iter().map(String::as_str).collect::<Vec<_>>() == ["psjs", "ccjs", "jsx", "js", "jsxbin", "json", "txt", "free-photo-droplet", "pcdroplet"]
     ));
 }
 
@@ -735,7 +735,7 @@ fn a_save_writes_at_once_when_the_dialog_asked_about_the_file() {
 fn save_and_export_dialogs_start_beside_the_document() {
     let (mut app, open, _) = app();
     let ctx = egui::Context::default();
-    let dir = std::env::temp_dir().join("PhotoCraft projects").join("图像");
+    let dir = std::env::temp_dir().join("Freehold Photo projects").join("图像");
     let source = dir.join("original.psd");
     app.session.active_mut().unwrap().path = Some(source.to_string_lossy().into_owned());
     for command in ["file.saveAs", "file.export.exportAs", "file.export.saveForWebLegacy"] {
@@ -1109,13 +1109,13 @@ fn export_contents_suggests_the_contents_file_name() {
     menus::invoke(&mut app, &ctx, "layer.smartObjects.exportContents", json!({})).unwrap();
     app.poll_file_dialog(&ctx, None);
     assert!(
-        matches!(open.borrow().as_slice(), [(FileDialogRequest::Save { suggested }, _)] if suggested == "Layer 1.pcraft"),
+        matches!(open.borrow().as_slice(), [(FileDialogRequest::Save { suggested }, _)] if suggested == "Layer 1.free-photo"),
         "{:?}",
         open.borrow().first().map(|(r, _)| r.clone())
     );
-    answer(&open, Some(FileDialogAnswer::SaveTo("/out/contents.pcraft".into())));
+    answer(&open, Some(FileDialogAnswer::SaveTo("/out/contents.free-photo".into())));
     app.poll_file_dialog(&ctx, None);
-    assert_eq!(*written.borrow(), ["/out/contents.pcraft"]);
+    assert_eq!(*written.borrow(), ["/out/contents.free-photo"]);
 }
 
 #[test]
@@ -1124,7 +1124,7 @@ fn convert_to_linked_asks_where_to_write_the_contents() {
     let ctx = egui::Context::default();
     let dir = std::env::temp_dir().join(format!("pcraft-convert-linked-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("linked.pcraft").to_string_lossy().into_owned();
+    let path = dir.join("linked.free-photo").to_string_lossy().into_owned();
     menus::invoke(&mut app, &ctx, "layer.smartObjects.convertToLinked", json!({})).unwrap();
     app.poll_file_dialog(&ctx, None);
     assert!(matches!(open.borrow().as_slice(), [(FileDialogRequest::Save { .. }, _)]));

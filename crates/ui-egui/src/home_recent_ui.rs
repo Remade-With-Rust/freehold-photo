@@ -271,7 +271,7 @@ fn load_thumbnail_image_bounded(path: &str, file_len: u64) -> Option<ColorImage>
     };
 
     // 2. If .pcraft, read the embedded thumbnail PNG
-    if ext.eq_ignore_ascii_case("pcraft") {
+    if ext.eq_ignore_ascii_case("free-photo") || ext.eq_ignore_ascii_case("pcraft") {
         if std_path.is_dir() {
             let thumb_path = std_path.join("thumb.png");
             if let Ok(thumb_meta) = std::fs::metadata(&thumb_path)
@@ -1528,7 +1528,7 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn recent_thumbnail_skips_oversized_thumb_in_pcraft_dir() {
-        let temp_dir = std::env::temp_dir().join(format!("photocraft_oversized_pcraft_test_{}.pcraft", std::process::id()));
+        let temp_dir = std::env::temp_dir().join(format!("photocraft_oversized_pcraft_test_{}.free-photo", std::process::id()));
         let _ = std::fs::create_dir_all(&temp_dir);
         let thumb_path = temp_dir.join("thumb.png");
         let path_str = temp_dir.to_string_lossy().into_owned();
@@ -1541,7 +1541,7 @@ mod tests {
         // Directory metadata len is small (typically 0 or 4096), but the inner thumb.png exceeds budget
         let dir_len = std::fs::metadata(&temp_dir).map(|m| m.len()).unwrap_or(0);
         let thumb = load_thumbnail_image_bounded(&path_str, dir_len);
-        assert!(thumb.is_none(), "oversized thumb.png in .pcraft directory must be rejected before reading");
+        assert!(thumb.is_none(), "oversized thumb.png in .free-photo directory must be rejected before reading");
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

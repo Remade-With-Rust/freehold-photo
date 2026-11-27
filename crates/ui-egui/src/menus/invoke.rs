@@ -147,7 +147,7 @@ fn invoke_early_commands(app: &mut PhotocraftApp, ctx: &egui::Context, id: &str,
     if let Some(result) = crate::panel_docking::command(app, id, params) {
         return Some(result);
     }
-    // Help › Discord, website, GitHub, Report an Issue.
+    // Help › Freehold Photo Help…, Report an Issue.
     if let Some(url) = crate::links::url_for(id) {
         return Some(Ok(crate::links::open(app, ctx, url)));
     }

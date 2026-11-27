@@ -1,0 +1,8 @@
+# Written by brandkit: the advisories deny.toml ignores, each with its reason there.
+[advisories]
+ignore = [
+    "RUSTSEC-2026-0370", "RUSTSEC-2026-0371", "RUSTSEC-2026-0372",
+    "RUSTSEC-2026-0206", "RUSTSEC-2026-0192",
+    "RUSTSEC-2024-0370",
+    "RUSTSEC-2026-0187", "RUSTSEC-2024-0436", "RUSTSEC-2026-0462",
+]

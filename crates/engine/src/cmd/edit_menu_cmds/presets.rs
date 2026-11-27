@@ -147,4 +147,6 @@ pub struct PresetFile {
     pub tool_presets: Vec<crate::presets::tools::ToolPreset>,
 }
 
-pub const PRESET_FORMAT: &str = "photocraft-presets";
+pub const PRESET_FORMAT: &str = "freehold-photo-presets";
+/// The `format` PhotoCraft wrote. Still read; never written.
+pub const OLD_PRESET_FORMAT: &str = "photocraft-presets";

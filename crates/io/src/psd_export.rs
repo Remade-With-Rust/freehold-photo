@@ -369,7 +369,7 @@ impl Ex<'_> {
             for mode in modes.into_iter().flatten() {
                 if !mode.has_psd_equivalent() {
                     self.warnings.push(format!(
-                        "layer \"{}\", {}: {} has no PSD equivalent and was written as Normal; save as .pcraft to preserve it",
+                        "layer \"{}\", {}: {} has no PSD equivalent and was written as Normal; save as .free-photo to preserve it",
                         l.name,
                         effect.label(),
                         mode.label()
@@ -396,7 +396,7 @@ impl Ex<'_> {
         }
         if !l.blend.has_psd_equivalent() {
             self.warnings.push(format!(
-                "layer \"{}\": {} has no PSD equivalent and was written as Normal; save as .pcraft to preserve it",
+                "layer \"{}\": {} has no PSD equivalent and was written as Normal; save as .free-photo to preserve it",
                 l.name,
                 l.blend.label()
             ));
@@ -975,7 +975,7 @@ impl Ex<'_> {
             // layer. A linked file we can't decode is not embedded.
             let (size, dpi) = match crate::linked::source_geometry(file_name, bytes, &photocraft_raster::Interrupt::NONE) {
                 Ok(geometry) => geometry,
-                Err(e) if linked => return Err(format!("the linked file {file_name} is not an image PhotoCraft can open: {e}")),
+                Err(e) if linked => return Err(format!("the linked file {file_name} is not an image Freehold Photo can open: {e}")),
                 Err(_) => ((0.0, 0.0), f64::from(self.dpi)),
             };
             (file_name.to_string(), bytes.to_vec(), size, dpi, None)

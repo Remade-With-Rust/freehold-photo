@@ -264,9 +264,9 @@ fn full_composite_preference_reaches_the_exporter() {
     for value in [true, false] {
         app.run("prefs.set", json!({"path": "fileHandling.pcraftFullComposite", "value": value})).unwrap();
         seen.borrow_mut().clear();
-        menus::invoke(&mut app, &ctx, "file.saveAs", json!({"path": format!("{value}.pcraft")})).unwrap();
+        menus::invoke(&mut app, &ctx, "file.saveAs", json!({"path": format!("{value}.free-photo")})).unwrap();
         menus::invoke(&mut app, &ctx, "file.save", json!({})).unwrap();
-        app.save_automation(Some(format!("{value} agent.pcraft"))).unwrap();
+        app.save_automation(Some(format!("{value} agent.free-photo"))).unwrap();
         assert_eq!(*seen.borrow(), [value; 3], "{value}");
     }
 }

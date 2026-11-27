@@ -82,7 +82,7 @@ fn a_pcraft_smart_object_with_a_hostile_svg_does_not_abort_a_later_edit() {
             sm.source = photocraft_doc::SmartSource::Embedded { file_name: "logo.svg".into(), bytes: std::sync::Arc::new(hostile.into_bytes()) };
             let carrier = photocraft_format::save_to_bytes(&doc, &photocraft_format::SaveOptions::default()).unwrap();
 
-            photocraft_engine::file_cmds::open_bytes_as(&mut s, "carrier.pcraft", &carrier, None, None).unwrap();
+            photocraft_engine::file_cmds::open_bytes_as(&mut s, "carrier.free-photo", &carrier, None, None).unwrap();
             let _ = s.execute("image.imageSize", json!({"width": 50, "height": 50}));
             let dir = tempfile::tempdir().unwrap();
             let _ = s.execute("file.saveACopy", json!({"path": dir.path().join("copy.psd").to_string_lossy()}));

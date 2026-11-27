@@ -533,7 +533,7 @@ pub enum ImportPreflight {
 ///
 /// The order matches [`import_stages`]; keep the two in step.
 pub fn import_preflight(name: &str, bytes: &[u8]) -> ImportPreflight {
-    if has_extension(name, photocraft_format::EXTENSION) || photocraft_format::is_pcraft(bytes) {
+    if (has_extension(name, photocraft_format::EXTENSION) || has_extension(name, photocraft_format::OLD_EXTENSION)) || photocraft_format::is_pcraft(bytes) {
         return ImportPreflight::Unbounded;
     }
     if is_psd(bytes) {
@@ -851,7 +851,7 @@ pub fn import_file_for_open_verified(
     // the identity from it after parsing, and never from a path that may point elsewhere now.
     let watch = source.file().try_clone().map_err(read_failed)?;
     let mut magic = [0u8; 4];
-    let psd = !has_extension(name, photocraft_format::EXTENSION) && photocraft_psd::ReadAt::read_at(&source, 0, &mut magic).is_ok() && is_psd(&magic);
+    let psd = !(has_extension(name, photocraft_format::EXTENSION) || has_extension(name, photocraft_format::OLD_EXTENSION)) && photocraft_psd::ReadAt::read_at(&source, 0, &mut magic).is_ok() && is_psd(&magic);
     let result = if psd {
         import_source_with_options(name, photocraft_psd::Source::new(source), ctl, opts)
     } else {
@@ -863,7 +863,7 @@ pub fn import_file_for_open_verified(
         // A flat scanline EXR is decoded block by block straight into tiles; other EXR
         // layouts, and EXR headers the band decoder refuses, are read whole below.
         let mut streamed = None;
-        if !has_extension(name, photocraft_format::EXTENSION) && photocraft_codecs::detect(&magic) == Some(photocraft_codecs::Format::OpenExr) {
+        if !(has_extension(name, photocraft_format::EXTENSION) || has_extension(name, photocraft_format::OLD_EXTENSION)) && photocraft_codecs::detect(&magic) == Some(photocraft_codecs::Format::OpenExr) {
             let before = photocraft_raster::spill::read_error_generation();
             if let Some(mut result) = exr_native::import(&mut file, ctl)? {
                 // A rewrite in place while the blocks were read must not become the document.
@@ -959,7 +959,7 @@ pub(crate) enum Route {
 /// Which importer takes the file `name` holding `bytes`. The checks run in this order.
 pub(crate) fn route(name: &str, bytes: &[u8]) -> Route {
     // A declared native extension must reach its loader so malformed bundles retain format errors.
-    if has_extension(name, photocraft_format::EXTENSION) || photocraft_format::is_pcraft(bytes) {
+    if (has_extension(name, photocraft_format::EXTENSION) || has_extension(name, photocraft_format::OLD_EXTENSION)) || photocraft_format::is_pcraft(bytes) {
         return Route::Pcraft;
     }
     // Magic first: an Affinity file renamed .psd is still Affinity (#5258 corpus
@@ -1061,10 +1061,15 @@ fn has_format_signature(name: &str, bytes: &[u8]) -> bool {
         || has_extension(name, "pdn")
         || bytes.starts_with(b"PDN3")
         || photocraft_format::is_pcraft(bytes)
-        || has_extension(name, photocraft_format::EXTENSION)
+        || (has_extension(name, photocraft_format::EXTENSION) || has_extension(name, photocraft_format::OLD_EXTENSION))
 }
 
 fn extension(name_or_ext: &str) -> String {
+    // The format id PhotoCraft's actions and agents use (a bare id, not a file name) names the bundle
+    // Freehold writes (Freehold).
+    if name_or_ext.eq_ignore_ascii_case(photocraft_format::OLD_EXTENSION) {
+        return photocraft_format::EXTENSION.to_string();
+    }
     name_or_ext.rsplit(['.', '/', '\\']).next().unwrap_or(name_or_ext).to_ascii_lowercase()
 }
 
@@ -1191,17 +1196,17 @@ fn export_stages_with_renderer(
 ) -> Result<EncodedExport, IoError> {
     let ext = extension(name_or_ext);
     if ext == "pdn" {
-        return Err(IoError::Unsupported("PDN is import-only; save as .pcraft to preserve all layers and blend modes".into()));
+        return Err(IoError::Unsupported("PDN is import-only; save as .free-photo to preserve all layers and blend modes".into()));
     }
     if affinity::EXTENSIONS.contains(&ext.as_str()) {
-        return Err(IoError::Unsupported("Affinity export is not implemented; save a new PSD, PNG or .pcraft copy".into()));
+        return Err(IoError::Unsupported("Affinity export is not implemented; save a new PSD, PNG or .free-photo copy".into()));
     }
     if kra::EXTENSIONS.contains(&ext.as_str()) {
-        return Err(IoError::Unsupported("Krita files are import-only; save as .ora to open the layers in Krita, or .pcraft to keep everything".into()));
+        return Err(IoError::Unsupported("Krita files are import-only; save as .ora to open the layers in Krita, or .free-photo to keep everything".into()));
     }
     if ext == "xcf" {
         return Err(IoError::Unsupported(
-            "XCF is GIMP's own format and PhotoCraft only opens it; save as .pcraft to keep the layers, or export a flat image".into(),
+            "XCF is GIMP's own format and Freehold Photo only opens it; save as .free-photo to keep the layers, or export a flat image".into(),
         ));
     }
     if ext == "ora" {
@@ -1438,7 +1443,7 @@ mod tests {
         assert_eq!(import_preflight("x.tif", b"II*\0"), ImportPreflight::Tiff);
         assert_eq!(import_preflight("x.ora", b"PK\x03\x04"), ImportPreflight::Unbounded);
         assert_eq!(import_preflight("x.svg", b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"), ImportPreflight::Unbounded);
-        assert_eq!(import_preflight("x.pcraft", b"PCF1"), ImportPreflight::Unbounded);
+        assert_eq!(import_preflight("x.free-photo", b"PCF1"), ImportPreflight::Unbounded);
         assert_eq!(import_preflight("x.afphoto", b"Affinity"), ImportPreflight::Unbounded);
         // A Photoshop extension whose bytes are a readable flat image follows the image.
         assert_eq!(import_preflight("misnamed.psd", png), ImportPreflight::Flat);
