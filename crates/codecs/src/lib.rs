@@ -31,6 +31,8 @@ pub mod web;
 pub use crate::cicp::Cicp;
 #[doc(hidden)]
 pub use crate::codecs::jpeg::decoded_by_rusty_jpeg;
+#[cfg(feature = "heif")]
+pub use crate::codecs::heif::{HeifRoute, heif_route};
 pub use crate::codecs::exr_cryptomatte::{cryptomatte_id, cryptomatte_key, cryptomatte_preview_color};
 pub use crate::codecs::gif_frames::{AnimationFrame, MAX_GIF_FRAMES};
 pub use crate::codecs::png::{

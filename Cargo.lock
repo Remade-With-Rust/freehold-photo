@@ -5479,6 +5479,9 @@ dependencies = [
  "png 0.18.1",
  "proptest",
  "rayon",
+ "rff-core",
+ "rff-format",
+ "rff-format-heif",
  "rusty_gif",
  "rusty_jpeg",
  "rusty_png",
@@ -6722,6 +6725,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "rff-core"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c31b2a7e85e12514569f5dd9d14bdd8fa6c247b9cdc94b7482b196582dfa1a2"
+dependencies = [
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "rff-format"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cdbf24b6d0cd47188ebd83530e7c3b6e112b4c9cb8de7f57b7fc3075a13cd9eb"
+dependencies = [
+ "rff-core",
+]
+
+[[package]]
+name = "rff-format-heif"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9f25aa6c06e314e1c0241b0d7bbcf53ff1628c4c67908ec63f936355e3879ce"
+dependencies = [
+ "rff-core",
+ "rff-format",
+ "rusty_h265",
+]
+
+[[package]]
 name = "rgb"
 version = "0.8.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7010,6 +7042,21 @@ checksum = "393cffe2139880b3c292734369304553fcb7ebcf0621d3af43f99278fd549a29"
 dependencies = [
  "weezl",
 ]
+
+[[package]]
+name = "rusty_h265"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8315204d4d6c5ea0ee81cdfcc42986a13b620a89d372eda8bd1cd0f1a6bb2707"
+dependencies = [
+ "rusty_h265-accel",
+]
+
+[[package]]
+name = "rusty_h265-accel"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d709c3072a6cc928d7496ced19edcdc1767db2ba9b7e4635d43049c14cb0817"
 
 [[package]]
 name = "rusty_jpeg"

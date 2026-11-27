@@ -16,7 +16,7 @@ avif = ["image/avif"]
 # HEIC/HEIF decode via the optional craft-heif crate from craft-libs (heic-rs, pure Rust). Off by default so
 # distributors choose it at build time; official builds and CI enable it (`--features heif` on the
 # apps). Without it HEIF files are still recognised and opening one is a clear "unsupported" error.
-heif = ["dep:craft-heif"]
+heif = ["dep:rff-format-heif", "dep:rff-format", "dep:rff-core", "dep:craft-heif"]
 
 [dependencies]
 thiserror.workspace = true
@@ -39,6 +39,11 @@ zune-jpeg = "0.5"
 zune-core = "0.5"
 # Pure-Rust modular JPEG XL lossless encoder.
 zune-jpegxl = { version = "=0.5.2", default-features = false, features = ["std"] }
+# HEIC/HEIF (feature `heif`): rff-format-heif decodes (house swap; rff-format for its `clap`
+# type, rff-core for its error), craft-heif the files rff-format-heif refuses.
+rff-format-heif = { workspace = true, optional = true }
+rff-format = { workspace = true, optional = true }
+rff-core = { workspace = true, optional = true }
 craft-heif = { workspace = true, optional = true }
 
 # Orientation is applied a band of rows per task on native; wasm stays single-threaded.
